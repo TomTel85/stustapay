@@ -47,8 +47,6 @@ node_modules/
 
 # local
 TODO.md
-.agents/state/*.md
-!.agents/state/.gitkeep
 
 # nix
 /.direnv
@@ -64,3 +62,9 @@ TODO.md
 
 /run
 DigiCertGlobalRootCA.crt.pem
+
+# Local development data
+/.agents/state/*
+!/.agents/state/.gitkeep
+/app/.kotlin/
+xcuserdata/
