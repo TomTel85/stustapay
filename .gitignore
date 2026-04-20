@@ -27,10 +27,6 @@ app/chip_debug/release/
 /test
 /build
 
-# macOS / design exports
-.DS_Store
-/android-current-screens.pen
-
 # ides
 .idea
 *~
@@ -51,6 +47,8 @@ node_modules/
 
 # local
 TODO.md
+# local design / scratch (e.g. Pencil exports)
+/*.pen
 
 # nix
 /.direnv
