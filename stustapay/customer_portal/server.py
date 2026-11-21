@@ -17,19 +17,24 @@ from stustapay.core.service.mail import MailService
 from stustapay.core.service.order import OrderService
 from stustapay.core.service.user import AuthService
 
-from .routers import auth, base, shared_topup, sumup
+from .push import run_push_service
+from .routers import auth, base, mobile_checkout, notifications, shared_topup, sumup
 
 
 def get_server(config: Config):
-    server = ensure_agpl_license_url(Server(
-        title="TeamFestlichPay Customer Portal API",
-        config=config.customerportal,
-        license_name="AGPL-3.0",
-        version=__version__,
-        cors=True,
-    ))
+    server = ensure_agpl_license_url(
+        Server(
+            title="TeamFestlichPay Customer Portal API",
+            config=config.customerportal,
+            license_name="AGPL-3.0",
+            version=__version__,
+            cors=True,
+        )
+    )
 
     server.add_router(auth.router)
+    server.add_router(mobile_checkout.router)
+    server.add_router(notifications.router)
     server.add_router(base.router)
     server.add_router(shared_topup.router)
     server.add_router(sumup.router)
@@ -72,6 +77,7 @@ class Api:
         try:
             self.server.add_task(asyncio.create_task(run_healthcheck(db, service_name="customer_portal")))
             self.server.add_task(asyncio.create_task(mail_service.run_mail_service()))
+            self.server.add_task(asyncio.create_task(run_push_service(db_pool)))
             await self.server.run(context)
         finally:
             await db_pool.close()

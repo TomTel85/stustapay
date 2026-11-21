@@ -75,6 +75,204 @@
         ]
       }
     },
+    "/mobile/checkout": {
+      "post": {
+        "tags": [
+          "mobile"
+        ],
+        "summary": "Create Mobile Checkout",
+        "operationId": "create_mobile_checkout",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MobileCheckoutPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MobileCheckoutResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/mobile/checkout/{order_uuid}/resume": {
+      "post": {
+        "tags": [
+          "mobile"
+        ],
+        "summary": "Resume Mobile Checkout",
+        "operationId": "resume_mobile_checkout",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Order Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MobileCheckoutResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notifications/device": {
+      "put": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Register Device",
+        "operationId": "register_device",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceRegistration"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Delete Device",
+        "operationId": "delete_device",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/notifications/{notification_id}": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Resolve Notification",
+        "operationId": "resolve_notification",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "notification_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Notification Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationOrder"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/customer": {
       "get": {
         "tags": [
@@ -1574,6 +1772,27 @@
         ],
         "title": "CustomerPortalApiConfig"
       },
+      "DeviceRegistration": {
+        "properties": {
+          "push_token": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 16,
+            "pattern": "^(ExponentPushToken|ExpoPushToken)\\[[A-Za-z0-9_-]+\\]$",
+            "title": "Push Token"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "push_token",
+          "enabled"
+        ],
+        "title": "DeviceRegistration"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1692,6 +1911,53 @@
           "access_token"
         ],
         "title": "LoginResponse"
+      },
+      "MobileCheckoutPayload": {
+        "properties": {
+          "amount": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Amount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "amount"
+        ],
+        "title": "MobileCheckoutPayload"
+      },
+      "MobileCheckoutResponse": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "order_uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Order Uuid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url",
+          "order_uuid"
+        ],
+        "title": "MobileCheckoutResponse"
+      },
+      "NotificationOrder": {
+        "properties": {
+          "order_uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Order Uuid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "order_uuid"
+        ],
+        "title": "NotificationOrder"
       },
       "OrderType": {
         "type": "string",

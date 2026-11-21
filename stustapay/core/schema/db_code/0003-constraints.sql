@@ -483,3 +483,92 @@ end
 $$ language plpgsql
     set search_path = "$user", public;
 alter table user_to_role add constraint user_to_role_terminals_only_at_event_node check(check_user_to_role_terminals_only_at_event_node(node_id, terminal_only));
+
+-- The migration runner drops check constraints before applying database code.
+alter table entry_area_group_window
+    drop constraint if exists entry_area_group_window_check,
+    add constraint entry_area_group_window_check check (start_at < end_at);
+
+alter table event
+    drop constraint if exists event_no_custom_privacy_url,
+    add constraint event_no_custom_privacy_url check (customer_portal_data_privacy_url = ''),
+    drop constraint if exists event_payout_reminder_weekday_check,
+    add constraint event_payout_reminder_weekday_check check (payout_reminder_weekday between 0 and 6),
+    drop constraint if exists event_offline_validity_seconds_check,
+    add constraint event_offline_validity_seconds_check check (offline_validity_seconds between 60 and 86400),
+    drop constraint if exists event_offline_sale_per_customer_cents_check,
+    add constraint event_offline_sale_per_customer_cents_check check (offline_sale_per_customer_cents >= 0),
+    drop constraint if exists event_offline_sale_per_till_cents_check,
+    add constraint event_offline_sale_per_till_cents_check check (offline_sale_per_till_cents >= 0),
+    drop constraint if exists event_offline_sale_per_transaction_cents_check,
+    add constraint event_offline_sale_per_transaction_cents_check check (offline_sale_per_transaction_cents >= 0),
+    drop constraint if exists event_offline_return_per_customer_cents_check,
+    add constraint event_offline_return_per_customer_cents_check check (offline_return_per_customer_cents >= 0),
+    drop constraint if exists event_offline_return_per_till_cents_check,
+    add constraint event_offline_return_per_till_cents_check check (offline_return_per_till_cents >= 0),
+    drop constraint if exists event_offline_return_per_transaction_cents_check,
+    add constraint event_offline_return_per_transaction_cents_check check (offline_return_per_transaction_cents >= 0);
+
+alter table fiskaly_provisioning_job
+    drop constraint if exists fiskaly_provisioning_job_environment_check,
+    add constraint fiskaly_provisioning_job_environment_check check (environment in ('TEST', 'LIVE')),
+    drop constraint if exists fiskaly_provisioning_job_status_check,
+    add constraint fiskaly_provisioning_job_status_check
+        check (status in ('queued', 'running', 'ready', 'retry_wait', 'action_required', 'failed'));
+
+alter table fiskaly_site_environment
+    drop constraint if exists fiskaly_site_environment_environment_check,
+    add constraint fiskaly_site_environment_environment_check check (environment in ('TEST', 'LIVE'));
+
+alter table node_sumup_link
+    drop constraint if exists node_sumup_link_auth_method_check,
+    add constraint node_sumup_link_auth_method_check check (
+        (auth_method = 'oauth' and refresh_token is not null and api_key is null)
+        or (auth_method = 'api_key' and api_key is not null and refresh_token is null)
+    );
+
+alter table product
+    drop constraint if exists product_price_cent_precision,
+    add constraint product_price_cent_precision check (
+        price is null or (price not in ('NaN'::numeric, 'Infinity'::numeric, '-Infinity'::numeric)
+                          and price = round(price, 2))
+    );
+
+alter table shared_topup_order
+    drop constraint if exists shared_topup_order_contributor_name_max_length,
+    add constraint shared_topup_order_contributor_name_max_length check (length(contributor_name) <= 80),
+    drop constraint if exists shared_topup_order_contributor_name_not_empty,
+    add constraint shared_topup_order_contributor_name_not_empty check (length(trim(contributor_name)) > 0);
+
+alter table terminal
+    drop constraint if exists device_role_required,
+    add constraint device_role_required check (
+        login_mode <> 'device' or (device_role_id is not null and device_user_id is not null)
+    ),
+    drop constraint if exists terminal_app_display_mode_valid,
+    add constraint terminal_app_display_mode_valid check (app_display_mode is null or app_display_mode in ('day', 'night')),
+    drop constraint if exists terminal_entry_area_check,
+    add constraint terminal_entry_area_check check (
+        (mode = 'till' and entry_area_id is null) or (mode <> 'till' and entry_area_id is not null)
+    ),
+    drop constraint if exists terminal_login_mode_check,
+    add constraint terminal_login_mode_check check (login_mode in ('personal', 'device')),
+    drop constraint if exists terminal_mode_check,
+    add constraint terminal_mode_check check (mode in ('till', 'entry', 'exit'));
+
+alter table terminal_offline_import
+    drop constraint if exists terminal_offline_import_budget_check,
+    add constraint terminal_offline_import_budget_check check (
+        (budget_positive is null and budget_negative is null) or
+        (budget_positive >= 0 and budget_negative >= 0 and budget_positive is not null and budget_negative is not null)
+    ),
+    drop constraint if exists terminal_offline_import_sequence_check,
+    add constraint terminal_offline_import_sequence_check check (sequence > 0);
+
+alter table terminal_offline_snapshot
+    drop constraint if exists terminal_offline_snapshot_check,
+    add constraint terminal_offline_snapshot_check check (valid_until > prepared_at);
+
+alter table translation_text
+    drop constraint if exists translation_text_no_event_privacy_policy,
+    add constraint translation_text_no_event_privacy_policy check (type <> 'privacy_policy');

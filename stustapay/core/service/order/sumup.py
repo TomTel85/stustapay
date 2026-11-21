@@ -523,6 +523,41 @@ class SumupService(Service[Config]):
     @with_db_transaction
     @requires_customer
     @requires_sumup_online_topup_enabled
+    async def resume_online_topup_checkout(
+        self,
+        *,
+        conn: Connection,
+        current_customer: Customer,
+        order_uuid: uuid.UUID,
+        customer_portal_base_url: str | None = None,
+    ) -> SumUpCheckout:
+        del customer_portal_base_url
+        pending_order = await conn.fetch_maybe_one(
+            PendingOrder, "select * from pending_sumup_order where uuid = $1 for update", order_uuid
+        )
+        if (
+            pending_order is None
+            or pending_order.order_type != PendingOrderType.topup
+            or pending_order.status != PendingOrderStatus.pending
+            or pending_order.cashier_id is not None
+        ):
+            raise InvalidArgument("Invalid order uuid")
+        topup = load_pending_topup(pending_order)
+        if (
+            topup.customer_account_id != current_customer.id
+            or topup.payment_method != PaymentMethod.sumup_online
+            or await is_shared_topup_order(conn=conn, order_uuid=order_uuid)
+            or await conn.fetchval("select exists(select from ordr where uuid = $1)", order_uuid)
+        ):
+            raise InvalidArgument("Invalid order uuid")
+        checkout = await self._fetch_checkout_for_pending_order(conn=conn, pending_order=pending_order)
+        if checkout is None or checkout.status != SumUpCheckoutStatus.PENDING:
+            raise InvalidArgument("Checkout is no longer pending")
+        return checkout
+
+    @with_db_transaction
+    @requires_customer
+    @requires_sumup_online_topup_enabled
     async def create_online_topup_checkout(
         self,
         *,
