@@ -5,12 +5,13 @@ import re
 import secrets
 from email.utils import formataddr
 from typing import Optional
+from uuid import UUID
 
 import asyncpg
 from pydantic import BaseModel, EmailStr, Field
 from schwifty import IBAN
 from sftkit.database import Connection
-from sftkit.error import AccessDenied, InvalidArgument
+from sftkit.error import AccessDenied, InvalidArgument, NotFound
 from sftkit.service import Service, with_db_transaction
 
 from stustapay.core.banner_image import http_response_for_stored_banner
@@ -341,6 +342,69 @@ class CustomerService(Service[Config]):
             customer=customer,
             token=token,
         )
+
+    @with_db_transaction(read_only=True)
+    @requires_customer
+    async def resolve_push_notification(
+        self,
+        *,
+        conn: Connection,
+        current_customer: Customer,
+        notification_id: UUID,
+        customer_portal_base_url: str | None = None,
+    ) -> UUID:
+        order_uuid = await conn.fetchval(
+            "select uuid from ordr where notification_reference = $1 and customer_account_id = $2",
+            notification_id,
+            current_customer.id,
+        )
+        if order_uuid is None:
+            raise NotFound(element_type="notification", element_id=str(notification_id))
+        return order_uuid
+
+    @with_db_transaction
+    @requires_customer
+    async def register_push_device(
+        self,
+        *,
+        conn: Connection,
+        current_customer: Customer,
+        token: str,
+        push_token: str,
+        enabled: bool,
+        customer_portal_base_url: str,
+    ) -> None:
+        metadata = self.auth_service.decode_customer_jwt_payload(token)
+        assert metadata is not None and metadata.customer_id == current_customer.id
+        await conn.execute(
+            "delete from customer_push_outbox where session_id = $1 and "
+            "exists (select from customer_push_device where session_id = $1 and (push_token != $2 or not $3))",
+            metadata.session_id,
+            push_token,
+            enabled,
+        )
+        await conn.execute(
+            "insert into customer_push_device (session_id, push_token, portal_url, enabled) values ($1, $2, $3, $4) "
+            "on conflict (session_id) do update set push_token = $2, portal_url = $3, enabled = $4",
+            metadata.session_id,
+            push_token,
+            customer_portal_base_url,
+            enabled,
+        )
+
+    @with_db_transaction
+    @requires_customer
+    async def delete_push_device(
+        self,
+        *,
+        conn: Connection,
+        current_customer: Customer,
+        token: str,
+        customer_portal_base_url: str,
+    ) -> None:
+        metadata = self.auth_service.decode_customer_jwt_payload(token)
+        assert metadata is not None and metadata.customer_id == current_customer.id
+        await conn.execute("delete from customer_push_device where session_id = $1", metadata.session_id)
 
     @with_db_transaction
     @requires_customer

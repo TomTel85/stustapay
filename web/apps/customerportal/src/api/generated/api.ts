@@ -1,5 +1,5 @@
 import { emptySplitApi as api } from "./emptyApi";
-export const addTagTypes = ["auth", "base", "shared-topup", "sumup"] as const;
+export const addTagTypes = ["auth", "mobile", "notifications", "base", "shared-topup", "sumup"] as const;
 const injectedRtkApi = api
   .enhanceEndpoints({
     addTagTypes,
@@ -13,6 +13,26 @@ const injectedRtkApi = api
       logout: build.mutation<LogoutApiResponse, LogoutApiArg>({
         query: () => ({ url: `/auth/logout`, method: "POST" }),
         invalidatesTags: ["auth"],
+      }),
+      createMobileCheckout: build.mutation<CreateMobileCheckoutApiResponse, CreateMobileCheckoutApiArg>({
+        query: (queryArg) => ({ url: `/mobile/checkout`, method: "POST", body: queryArg.mobileCheckoutPayload }),
+        invalidatesTags: ["mobile"],
+      }),
+      resumeMobileCheckout: build.mutation<ResumeMobileCheckoutApiResponse, ResumeMobileCheckoutApiArg>({
+        query: (queryArg) => ({ url: `/mobile/checkout/${queryArg.orderUuid}/resume`, method: "POST" }),
+        invalidatesTags: ["mobile"],
+      }),
+      registerDevice: build.mutation<RegisterDeviceApiResponse, RegisterDeviceApiArg>({
+        query: (queryArg) => ({ url: `/notifications/device`, method: "PUT", body: queryArg.deviceRegistration }),
+        invalidatesTags: ["notifications"],
+      }),
+      deleteDevice: build.mutation<DeleteDeviceApiResponse, DeleteDeviceApiArg>({
+        query: () => ({ url: `/notifications/device`, method: "DELETE" }),
+        invalidatesTags: ["notifications"],
+      }),
+      resolveNotification: build.query<ResolveNotificationApiResponse, ResolveNotificationApiArg>({
+        query: (queryArg) => ({ url: `/notifications/${queryArg.notificationId}` }),
+        providesTags: ["notifications"],
       }),
       getCustomer: build.query<GetCustomerApiResponse, GetCustomerApiArg>({
         query: () => ({ url: `/customer` }),
@@ -119,6 +139,24 @@ export type LoginApiArg = {
 };
 export type LogoutApiResponse = unknown;
 export type LogoutApiArg = void;
+export type CreateMobileCheckoutApiResponse = /** status 200 Successful Response */ MobileCheckoutResponse;
+export type CreateMobileCheckoutApiArg = {
+  mobileCheckoutPayload: MobileCheckoutPayload;
+};
+export type ResumeMobileCheckoutApiResponse = /** status 200 Successful Response */ MobileCheckoutResponse;
+export type ResumeMobileCheckoutApiArg = {
+  orderUuid: string;
+};
+export type RegisterDeviceApiResponse = unknown;
+export type RegisterDeviceApiArg = {
+  deviceRegistration: DeviceRegistration;
+};
+export type DeleteDeviceApiResponse = unknown;
+export type DeleteDeviceApiArg = void;
+export type ResolveNotificationApiResponse = /** status 200 Successful Response */ NotificationOrder;
+export type ResolveNotificationApiArg = {
+  notificationId: string;
+};
 export type GetCustomerApiResponse = /** status 200 Successful Response */ CustomerRead;
 export type GetCustomerApiArg = void;
 export type GetOrdersApiResponse = /** status 200 Successful Response */ OrderWithBonRead[];
@@ -315,6 +353,20 @@ export type LoginPayload = {
   username: string;
   pin: string;
   node_id: number;
+};
+export type MobileCheckoutResponse = {
+  url: string;
+  order_uuid: string;
+};
+export type MobileCheckoutPayload = {
+  amount: number;
+};
+export type DeviceRegistration = {
+  push_token: string;
+  enabled: boolean;
+};
+export type NotificationOrder = {
+  order_uuid: string;
 };
 export type PaymentMethod = "cash" | "sumup" | "tag" | "sumup_online";
 export type OrderType =
@@ -606,6 +658,12 @@ export type CheckCheckoutPayload = {
 export const {
   useLoginMutation,
   useLogoutMutation,
+  useCreateMobileCheckoutMutation,
+  useResumeMobileCheckoutMutation,
+  useRegisterDeviceMutation,
+  useDeleteDeviceMutation,
+  useResolveNotificationQuery,
+  useLazyResolveNotificationQuery,
   useGetCustomerQuery,
   useLazyGetCustomerQuery,
   useGetOrdersQuery,
