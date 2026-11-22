@@ -12,6 +12,7 @@ from sftkit.database import Connection
 from sftkit.error import (
     AccessDenied,
     InvalidArgument,
+    NotFound,
     Unauthorized,
 )
 
@@ -1405,7 +1406,6 @@ async def test_pending_order_processor_books_timed_out_paid_online_topup(
     db_connection: Connection,
     test_customer: Customer,
     event_node: Node,
-    monkeypatch: pytest.MonkeyPatch,
 ):
     customer_service.sumup.config.core.sumup_enabled = True
     auth = await customer_service.login_customer(
@@ -1427,17 +1427,7 @@ async def test_pending_order_processor_books_timed_out_paid_online_topup(
     )
     sumup_api.checkouts[order_uuid].status = SumUpCheckoutStatus.PAID
 
-    class StopProcessing(Exception):
-        pass
-
-    async def stop_after_first_sleep(*args, **kwargs):
-        del args, kwargs
-        raise StopProcessing()
-
-    monkeypatch.setattr(asyncio, "sleep", stop_after_first_sleep)
-
-    with pytest.raises(StopProcessing):
-        await customer_service.sumup.run_sumup_pending_order_processing()
+    await customer_service.sumup._process_due_orders()
 
     assert (
         await db_connection.fetchval(
@@ -1806,4 +1796,102 @@ async def test_customer_bank_details_rejected_by_event_policy(
             token=auth.token,
             customer_bank=CustomerBank(iban=iban, account_name="Test", email="x"),
             mail_service=mail_service,
+        )
+
+
+async def test_push_registration_and_booking(
+    customer_service: CustomerService,
+    test_customer: Customer,
+    event_node: Node,
+    db_connection: Connection,
+    till: Till,
+    cashier: Cashier,
+    create_random_user_tag: CreateRandomUserTag,
+):
+    portal_url = _customer_portal_url(event_node)
+    first = await customer_service.login_customer(
+        uid=test_customer.user_tag_uid, pin=test_customer.user_tag_pin, node_id=event_node.id
+    )
+    second = await customer_service.login_customer(
+        uid=test_customer.user_tag_uid, pin=test_customer.user_tag_pin, node_id=event_node.id
+    )
+    for auth, push_token in ((first, "ExpoPushToken[first]"), (second, "ExpoPushToken[second]")):
+        await customer_service.register_push_device(
+            token=auth.token, push_token=push_token, enabled=True, customer_portal_base_url=portal_url
+        )
+    booking = await book_order(
+        conn=db_connection,
+        order_type=OrderType.sale,
+        payment_method=PaymentMethod.tag,
+        cashier_id=cashier.id,
+        till_id=till.id,
+        line_items=[],
+        bookings={},
+        customer_account_id=test_customer.id,
+    )
+    assert (
+        await db_connection.fetchval("select count(*) from customer_push_outbox where order_id = $1", booking.id) == 2
+    )
+    notification_id = await db_connection.fetchval("select notification_reference from ordr where id = $1", booking.id)
+    assert notification_id != booking.uuid
+    assert (
+        await customer_service.resolve_push_notification(
+            token=first.token, notification_id=notification_id, customer_portal_base_url=portal_url
+        )
+        == booking.uuid
+    )
+    other_tag = await create_random_user_tag()
+    await db_connection.execute(
+        "insert into account (node_id, user_tag_id, type) values ($1, $2, 'private')", event_node.id, other_tag.id
+    )
+    other = await customer_service.login_customer(uid=other_tag.uid, pin=other_tag.pin, node_id=event_node.id)
+    with pytest.raises(NotFound):
+        await customer_service.resolve_push_notification(
+            token=other.token, notification_id=notification_id, customer_portal_base_url=portal_url
+        )
+    with pytest.raises(NotFound):
+        await customer_service.resolve_push_notification(
+            token=first.token, notification_id=uuid.uuid4(), customer_portal_base_url=portal_url
+        )
+
+    await customer_service.register_push_device(
+        token=first.token, push_token="ExpoPushToken[first]", enabled=False, customer_portal_base_url=portal_url
+    )
+    assert (
+        await db_connection.fetchval("select count(*) from customer_push_outbox where order_id = $1", booking.id) == 1
+    )
+    await customer_service.logout_customer(token=second.token, customer_portal_base_url=portal_url)
+    assert (
+        await db_connection.fetchval("select count(*) from customer_push_outbox where order_id = $1", booking.id) == 0
+    )
+
+
+async def test_resume_online_topup_checkout(
+    customer_service: CustomerService,
+    test_customer: Customer,
+    event_node: Node,
+):
+    customer_service.sumup.config.core.sumup_enabled = True
+    auth = await customer_service.login_customer(
+        uid=test_customer.user_tag_uid, pin=test_customer.user_tag_pin, node_id=event_node.id
+    )
+    sumup_api = OnlineTopUpSumUpApiMock(api_key="test", merchant_code="merchant")
+    customer_service.sumup._create_sumup_api = lambda merchant_code, api_key: sumup_api  # type: ignore
+    portal = _customer_portal_url(event_node)
+    checkout, order_uuid = await customer_service.sumup.create_online_topup_checkout(
+        token=auth.token, amount=20, customer_portal_base_url=portal
+    )
+    resumed = await customer_service.sumup.resume_online_topup_checkout(
+        token=auth.token, order_uuid=order_uuid, customer_portal_base_url=portal
+    )
+    assert resumed.id == checkout.id
+    assert sumup_api.create_calls == 1
+    with pytest.raises(InvalidArgument, match="Invalid order uuid"):
+        await customer_service.sumup.resume_online_topup_checkout(
+            token=auth.token, order_uuid=uuid.uuid4(), customer_portal_base_url=portal
+        )
+    sumup_api.checkouts[order_uuid].status = SumUpCheckoutStatus.PAID
+    with pytest.raises(InvalidArgument, match="no longer pending"):
+        await customer_service.sumup.resume_online_topup_checkout(
+            token=auth.token, order_uuid=order_uuid, customer_portal_base_url=portal
         )

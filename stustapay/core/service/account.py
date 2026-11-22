@@ -117,11 +117,6 @@ async def _move_customer_account_references(
         target_account_id,
     )
     await conn.execute(
-        "update customer_session set customer = $2 where customer = $1",
-        source_account_id,
-        target_account_id,
-    )
-    await conn.execute(
         "update usr set customer_account_id = $2, user_tag_id = $3 where customer_account_id = $1",
         source_account_id,
         target_account_id,
@@ -453,6 +448,8 @@ class AccountService(Service[Config]):
         if await _tag_has_previous_association(conn=conn, user_tag_id=target_user_tag_id):
             raise InvalidArgument("Target tag has been previously associated with an account")
 
+        await conn.execute("delete from customer_session where customer = $1", source_account.id)
+
         target_account_id = target_row["account_id"]
         used_existing_target_account = False
 
@@ -779,6 +776,7 @@ class AccountService(Service[Config]):
         if new_tag_was_used:
             raise InvalidArgument("New tag has been previously associated with an account")
 
+        await conn.execute("delete from customer_session where customer = $1", account_id)
         await conn.fetchval(
             "update account set user_tag_id = $2 where id = $1 returning id", account_id, new_user_tag_id
         )
@@ -845,6 +843,7 @@ class AccountService(Service[Config]):
         if new_tag_was_used:
             raise InvalidArgument("New tag has been previously associated with an account")
 
+        await conn.execute("delete from customer_session where customer = $1", account_id)
         await conn.fetchval(
             "update account set user_tag_id = $2 where id = $1 returning id", account_id, new_user_tag_id
         )

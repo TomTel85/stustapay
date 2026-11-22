@@ -126,7 +126,9 @@ async def test_terminal_user_management(
     )
 
 
+@pytest.mark.parametrize("by_uid", [False, True])
 async def test_switch_user_tag(
+    by_uid: bool,
     user_service: UserService,
     user_tag_service: UserTagService,
     account_service: AccountService,
@@ -151,12 +153,30 @@ async def test_switch_user_tag(
     acc = await account_service.get_account(token=event_admin_token, node_id=event_node.id, account_id=account_id)
     assert acc is not None
     assert user_tag.uid == acc.user_tag_uid
-    await account_service.switch_account_tag_uid_terminal(
-        token=terminal_token,
-        old_user_tag_pin=user_tag.pin,
-        new_user_tag_uid=new_user_tag.uid,
-        new_user_tag_pin=new_user_tag.pin,
-        comment="foobar",
+    session_id = await db_connection.fetchval(
+        "insert into customer_session(customer) values ($1) returning id", account_id
+    )
+    await db_connection.execute(
+        "insert into customer_push_device(session_id, push_token, portal_url, enabled) values ($1, $2, $3, true)",
+        session_id,
+        "ExpoPushToken[test]",
+        "https://example.org",
+    )
+    if by_uid:
+        await account_service.switch_account_tag_uid_by_uid(
+            token=terminal_token, old_user_tag_uid=user_tag.uid, new_user_tag_uid=new_user_tag.uid, comment="foobar"
+        )
+    else:
+        await account_service.switch_account_tag_uid_terminal(
+            token=terminal_token,
+            old_user_tag_pin=user_tag.pin,
+            new_user_tag_uid=new_user_tag.uid,
+            new_user_tag_pin=new_user_tag.pin,
+            comment="foobar",
+        )
+    assert not await db_connection.fetchval("select exists(select from customer_session where id = $1)", session_id)
+    assert not await db_connection.fetchval(
+        "select exists(select from customer_push_device where session_id = $1)", session_id
     )
     acc = await account_service.get_account(token=event_admin_token, node_id=event_node.id, account_id=account_id)
     assert acc is not None
