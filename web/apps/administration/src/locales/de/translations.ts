@@ -8,6 +8,7 @@ export const translations: NestedPartialAsStrings<Translations> = {
   TeamFestlichPay: "teamfestlichPay",
   portal: {
     workspaces: "Arbeitsbereiche",
+    moreWorkspaces: "Weitere Arbeitsbereiche",
     tasksInWorkspace: "Aufgaben in {{workspace}}",
     administration: "Administration",
     workspace: "Arbeitsbereich",

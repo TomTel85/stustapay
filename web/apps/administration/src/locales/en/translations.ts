@@ -2,6 +2,7 @@ export const translations = {
   TeamFestlichPay: "teamfestlichPay",
   portal: {
     workspaces: "Workspaces",
+    moreWorkspaces: "More workspaces below",
     tasksInWorkspace: "Tasks in {{workspace}}",
     administration: "Administration",
     workspace: "Workspace",
