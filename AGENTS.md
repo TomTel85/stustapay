@@ -42,6 +42,7 @@
 - Do not commit secrets; keep credentials and keys out of `etc/*.yaml` and API spec outputs.
 - Use the provided sample configs as templates; document any new environment variables in PR descriptions.
 - When regenerating OpenAPI files, review diffs for unintended surface changes before committing.
+- For customer portal API changes, check compatibility with distributed iOS and Android builds of [TeamFestlichPay Companion](https://github.com/TomTel85/teamfestlichpay-companion). Document the app impact in the backend PR and link any required app changes. Preserve API behavior that installed builds still depend on during rollout.
 
 ## Repo-Local Agent Workflow
 - This repo now includes Codex-oriented skills under `.agents/skills/`. Use them for non-trivial work instead of inventing a fresh workflow each time.
