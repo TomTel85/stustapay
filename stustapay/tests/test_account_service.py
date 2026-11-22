@@ -195,7 +195,9 @@ async def test_account_balance_transfer_rejects_invalid_requests(
         )
 
 
+@pytest.mark.parametrize("existing_target", [False, True])
 async def test_swap_customer_tag_without_existing_target_account(
+    existing_target: bool,
     account_service: AccountService,
     event_admin_token: str,
     db_connection: Connection,
@@ -211,6 +213,24 @@ async def test_swap_customer_tag_without_existing_target_account(
         source_tag.id,
     )
 
+    target_account_id = None
+    if existing_target:
+        target_account_id = await db_connection.fetchval(
+            "insert into account(node_id, user_tag_id, type, name) values ($1, $2, 'private', 'target-account') returning id",
+            event_node.id,
+            target_tag.id,
+        )
+
+    session_id = await db_connection.fetchval(
+        "insert into customer_session(customer) values ($1) returning id", source_account_id
+    )
+    await db_connection.execute(
+        "insert into customer_push_device(session_id, push_token, portal_url, enabled) values ($1, $2, $3, true)",
+        session_id,
+        "ExpoPushToken[test]",
+        "https://example.org",
+    )
+
     result = await account_service.swap_customer_tag(
         token=event_admin_token,
         node_id=event_node.id,
@@ -221,7 +241,7 @@ async def test_swap_customer_tag_without_existing_target_account(
     )
 
     account = await account_service.get_account(
-        token=event_admin_token, node_id=event_node.id, account_id=source_account_id
+        token=event_admin_token, node_id=event_node.id, account_id=target_account_id or source_account_id
     )
     source_tag_blocked = await db_connection.fetchval(
         "select account_creation_blocked from user_tag where id = $1",
@@ -229,8 +249,12 @@ async def test_swap_customer_tag_without_existing_target_account(
     )
     source_tag_comment = await db_connection.fetchval("select comment from user_tag where id = $1", source_tag.id)
 
-    assert result.customer_account_id == source_account_id
-    assert result.used_existing_target_account is False
+    assert not await db_connection.fetchval("select exists(select from customer_session where id = $1)", session_id)
+    assert not await db_connection.fetchval(
+        "select exists(select from customer_push_device where session_id = $1)", session_id
+    )
+    assert result.customer_account_id == (target_account_id or source_account_id)
+    assert result.used_existing_target_account is existing_target
     assert account.user_tag_id == target_tag.id
     assert account.user_tag_uid == target_tag.uid
     assert source_tag_blocked is True

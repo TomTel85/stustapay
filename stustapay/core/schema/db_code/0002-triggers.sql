@@ -636,3 +636,127 @@ create trigger ensure_private_account_tag_is_allowed_trigger
     on account
     for each row
 execute function ensure_private_account_tag_is_allowed();
+
+create or replace function normalize_product_price() returns trigger as $$
+begin
+    new.price := round(new.price, 2);
+    return new;
+end;
+$$ language plpgsql;
+
+drop trigger if exists normalize_product_price on product;
+create trigger normalize_product_price
+    before insert or update of price on product
+    for each row execute function normalize_product_price();
+
+create or replace function fiskaly_binding_identity_immutable() returns trigger as $$
+begin
+    if NEW.tse_id is distinct from OLD.tse_id or NEW.till_id is distinct from OLD.till_id
+       or NEW.client_id is distinct from OLD.client_id then
+        raise exception 'Persisted Fiskaly client identity is immutable';
+    end if;
+    return NEW;
+end;
+$$ language plpgsql;
+
+drop trigger if exists fiskaly_binding_identity_immutable on fiskaly_client_binding;
+create trigger fiskaly_binding_identity_immutable before update on fiskaly_client_binding
+    for each row execute function fiskaly_binding_identity_immutable();
+
+create or replace function fiskaly_tss_identity_immutable() returns trigger as $$
+begin
+    if OLD.fiskaly_tss_id is not null and NEW.fiskaly_tss_id is distinct from OLD.fiskaly_tss_id then
+        raise exception 'Persisted Fiskaly TSS identity is immutable';
+    end if;
+    return NEW;
+end;
+$$ language plpgsql;
+
+drop trigger if exists fiskaly_tss_identity_immutable on tse;
+create trigger fiskaly_tss_identity_immutable before update on tse
+    for each row execute function fiskaly_tss_identity_immutable();
+
+create or replace function fiskaly_site_identity_immutable() returns trigger as $$
+begin
+    if NEW.identity is distinct from OLD.identity or NEW.customer_node_id is distinct from OLD.customer_node_id
+       or (OLD.organization_id is not null and NEW.organization_id is distinct from OLD.organization_id)
+       or (OLD.group_id is not null and NEW.group_id is distinct from OLD.group_id) then
+        raise exception 'Persisted Fiskaly site identity is immutable';
+    end if;
+    return NEW;
+end;
+$$ language plpgsql;
+
+drop trigger if exists fiskaly_site_identity_immutable on fiskaly_site;
+create trigger fiskaly_site_identity_immutable before update on fiskaly_site
+    for each row execute function fiskaly_site_identity_immutable();
+
+create or replace function fiskaly_job_identity_immutable() returns trigger as $$
+begin
+    if NEW.site_id is distinct from OLD.site_id or NEW.event_node_id is distinct from OLD.event_node_id
+       or NEW.environment is distinct from OLD.environment
+       or (OLD.tse_id is not null and NEW.tse_id is distinct from OLD.tse_id) then
+        raise exception 'Persisted Fiskaly onboarding identity is immutable';
+    end if;
+    return NEW;
+end;
+$$ language plpgsql;
+
+drop trigger if exists fiskaly_job_identity_immutable on fiskaly_provisioning_job;
+create trigger fiskaly_job_identity_immutable before update on fiskaly_provisioning_job
+    for each row execute function fiskaly_job_identity_immutable();
+
+create or replace function fiskaly_tse_job_immutable() returns trigger as $$
+begin
+    if OLD.fiskaly_job_id is not null and NEW.fiskaly_job_id is distinct from OLD.fiskaly_job_id then
+        raise exception 'Persisted Fiskaly TSE onboarding assignment is immutable';
+    end if;
+    return NEW;
+end;
+$$ language plpgsql;
+
+drop trigger if exists fiskaly_tse_job_immutable on tse;
+create trigger fiskaly_tse_job_immutable before update on tse
+    for each row execute function fiskaly_tse_job_immutable();
+
+create or replace function fiskaly_scope_immutable() returns trigger as $$
+begin
+    if NEW.scope_node_id is distinct from OLD.scope_node_id then
+        raise exception 'Persisted Fiskaly deployment scope is immutable';
+    end if;
+    return NEW;
+end;
+$$ language plpgsql;
+
+drop trigger if exists fiskaly_scope_immutable on fiskaly_provisioning_job;
+create trigger fiskaly_scope_immutable before update on fiskaly_provisioning_job
+    for each row execute function fiskaly_scope_immutable();
+
+create or replace function fiskaly_client_identity_immutable() returns trigger as $$
+begin
+    if (NEW.id, NEW.tse_id, NEW.serial) is distinct from (OLD.id, OLD.tse_id, OLD.serial) then
+        raise exception 'Persisted Fiskaly client identity is immutable';
+    end if;
+    return NEW;
+end;
+$$ language plpgsql;
+
+drop trigger if exists fiskaly_client_identity_immutable on fiskaly_client;
+create trigger fiskaly_client_identity_immutable before update on fiskaly_client
+    for each row execute function fiskaly_client_identity_immutable();
+
+create or replace function enqueue_customer_push() returns trigger as $$
+begin
+    if new.customer_account_id is not null and new.order_type in ('sale', 'top_up', 'cancel_sale') then
+        insert into customer_push_outbox (order_id, session_id)
+        select new.id, d.session_id from customer_session s
+        join customer_push_device d on d.session_id = s.id
+        where s.customer = new.customer_account_id and d.enabled
+        on conflict do nothing;
+    end if;
+    return new;
+end;
+$$ language plpgsql;
+
+create trigger enqueue_customer_push_trigger after insert on ordr
+for each row execute function enqueue_customer_push();
