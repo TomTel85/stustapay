@@ -38,6 +38,19 @@ export const NavigationTree: React.FC = () => {
   const location = useLocation();
   const expanded = useAppSelector(selectExpandedNodes);
   const dispatch = useAppDispatch();
+  const treeEndRef = React.useRef<HTMLLIElement>(null);
+  const [hasMoreWorkspaces, setHasMoreWorkspaces] = React.useState(false);
+
+  React.useEffect(() => {
+    const treeEnd = treeEndRef.current;
+    if (!treeEnd || typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(([end]) => setHasMoreWorkspaces(!end.isIntersecting), {
+      root: treeEnd.parentElement,
+    });
+    observer.observe(treeEnd);
+    return () => observer.disconnect();
+  }, []);
 
   const setExpanded = React.useCallback(
     (v: string[]) => {
@@ -128,7 +141,33 @@ export const NavigationTree: React.FC = () => {
         })}
       >
         {renderTree(tree)}
+        <Box
+          component="li"
+          ref={treeEndRef}
+          aria-hidden
+          sx={{ width: "1px", height: "1px", position: "sticky", insetInlineStart: 0 }}
+        />
       </SimpleTreeView>
+      {hasMoreWorkspaces && (
+        <Typography
+          component="p"
+          variant="caption"
+          color="text.secondary"
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 0.5,
+            px: 2,
+            py: 0.75,
+            borderTop: 1,
+            borderColor: "divider",
+          }}
+        >
+          <ExpandMoreIcon fontSize="small" />
+          {t("portal.moreWorkspaces")}
+        </Typography>
+      )}
       {currentNode && (
         <>
           <Typography component="h2" variant="subtitle2" sx={{ px: 2, pt: 1, pb: 1, overflowWrap: "anywhere" }}>

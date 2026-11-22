@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { TextDecoder, TextEncoder } from "util";
 Object.assign(globalThis, { TextEncoder, TextDecoder });
 const mockTree = {
@@ -67,4 +67,33 @@ test("selection follows routes, respects node boundaries and clears for unavaila
   expect(screen.queryByText("Users 10")).toBeNull();
   fireEvent.click(screen.getByRole("link", { name: "help" }));
   expect(selected()).toEqual([]);
+});
+
+test("shows the continuation hint only while the end of the workspace tree is out of view", () => {
+  const originalObserver = window.IntersectionObserver;
+  const observer = { observe: jest.fn(), disconnect: jest.fn() } as unknown as IntersectionObserver;
+  const MockIntersectionObserver = jest.fn((_callback: IntersectionObserverCallback) => observer);
+  window.IntersectionObserver = MockIntersectionObserver as unknown as typeof IntersectionObserver;
+
+  try {
+    const view = render(
+      <MemoryRouter>
+        <NavigationTree />
+      </MemoryRouter>
+    );
+    const [[onIntersection]] = MockIntersectionObserver.mock.calls;
+    const hint = "portal.moreWorkspaces";
+    expect(observer.observe).toHaveBeenCalledWith(screen.getByRole("tree").lastElementChild);
+    expect(screen.queryByText(hint)).toBeNull();
+
+    act(() => onIntersection([{ isIntersecting: false } as IntersectionObserverEntry], observer));
+    expect(screen.getByText(hint)).toBeTruthy();
+
+    act(() => onIntersection([{ isIntersecting: true } as IntersectionObserverEntry], observer));
+    expect(screen.queryByText(hint)).toBeNull();
+    view.unmount();
+    expect(observer.disconnect).toHaveBeenCalledTimes(1);
+  } finally {
+    window.IntersectionObserver = originalObserver;
+  }
 });
