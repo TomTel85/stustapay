@@ -354,9 +354,12 @@ export type LoginPayload = {
   pin: string;
   node_id: number;
 };
+export type SumUpCheckoutStatus = "PENDING" | "FAILED" | "PAID";
 export type MobileCheckoutResponse = {
   url: string;
   order_uuid: string;
+  amount: number;
+  status: SumUpCheckoutStatus;
 };
 export type MobileCheckoutPayload = {
   amount: number;
@@ -635,7 +638,6 @@ export type CreateSharedTopupCheckoutPayload = {
   amount: number;
   contributor_name: string;
 };
-export type SumUpCheckoutStatus = "PENDING" | "FAILED" | "PAID";
 export type CheckSharedTopupCheckoutResponse = {
   status: SumUpCheckoutStatus;
 };

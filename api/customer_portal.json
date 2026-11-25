@@ -1936,12 +1936,21 @@
             "type": "string",
             "format": "uuid",
             "title": "Order Uuid"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SumUpCheckoutStatus"
           }
         },
         "type": "object",
         "required": [
           "url",
-          "order_uuid"
+          "order_uuid",
+          "amount",
+          "status"
         ],
         "title": "MobileCheckoutResponse"
       },

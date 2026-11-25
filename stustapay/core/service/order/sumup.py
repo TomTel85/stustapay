@@ -137,8 +137,7 @@ class SumupService(Service[Config]):
             api_factory=self._create_sumup_api,
         )
         if resolved is None:
-            self.logger.error(f"Missing SumUp API key or merchant code for order {pending_order.uuid}")
-            return None
+            raise SumUpError(f"Missing SumUp API key or merchant code for order {pending_order.uuid}")
 
         sumup_api, _ = resolved
         return await sumup_api.find_checkout(pending_order.uuid)
@@ -465,60 +464,33 @@ class SumupService(Service[Config]):
                 return SumUpCheckoutStatus.FAILED
             if pending_order.status == PendingOrderStatus.booked:
                 return SumUpCheckoutStatus.PAID
-            if pending_order.status == PendingOrderStatus.cancelled:
-                try:
-                    sumup_checkout = await self._fetch_checkout_for_pending_order(
-                        conn=conn, pending_order=pending_order
-                    )
-                except SumUpError as e:
-                    self.logger.error(f"SumUp API error while finding checkout for cancelled order {order_uuid}: {e}")
-                    return SumUpCheckoutStatus.FAILED
-                except Exception as e:
-                    self.logger.exception(f"Unexpected error finding checkout for cancelled order {order_uuid}: {e}")
-                    return SumUpCheckoutStatus.FAILED
 
-                if sumup_checkout and sumup_checkout.status == SumUpCheckoutStatus.PAID:
-                    return await self._book_paid_online_topup_for_checkout(conn=conn, pending_order=pending_order)
-                return SumUpCheckoutStatus.FAILED
+            checkout = await self._fetch_checkout_for_pending_order(conn=conn, pending_order=pending_order)
+            if checkout is None:
+                if not self._has_pending_order_timed_out(pending_order):
+                    return SumUpCheckoutStatus.PENDING
+                status = SumUpCheckoutStatus.FAILED
+            else:
+                status = checkout.status
 
-            # Only process if the order is still pending
-            if pending_order.status == PendingOrderStatus.pending:
-                try:
-                    sumup_checkout = await self._fetch_checkout_for_pending_order(
-                        conn=conn, pending_order=pending_order
-                    )
-                    if sumup_checkout:
-                        self.logger.info(f"Found checkout for order {order_uuid} with status {sumup_checkout.status}")
-                        if sumup_checkout.status == SumUpCheckoutStatus.PAID:
-                            return await self._book_paid_online_topup_for_checkout(
-                                conn=conn, pending_order=pending_order
-                            )
-                        if sumup_checkout.status == SumUpCheckoutStatus.FAILED:
-                            await self._mark_pending_order_cancelled(conn=conn, order_uuid=order_uuid)
-                        return sumup_checkout.status
-                    self.logger.debug(f"Checkout not found for order {order_uuid}")
-                    if self._has_pending_order_timed_out(pending_order):
-                        self.logger.warning(
-                            f"Order {order_uuid} timed out without a SumUp checkout, marking as cancelled"
-                        )
-                        await self._mark_pending_order_cancelled(conn=conn, order_uuid=order_uuid)
-                        return SumUpCheckoutStatus.FAILED
-                except SumUpError as e:
-                    self.logger.error(f"SumUp API error while finding checkout for order {order_uuid}: {e}")
-                    return SumUpCheckoutStatus.FAILED
-                except Exception as e:
-                    self.logger.exception(f"Unexpected error finding checkout for order {order_uuid}: {e}")
-                    return SumUpCheckoutStatus.FAILED
-
-            return SumUpCheckoutStatus.FAILED
+            if status == SumUpCheckoutStatus.PAID:
+                return await self._book_paid_online_topup_for_checkout(conn=conn, pending_order=pending_order)
+            if status == SumUpCheckoutStatus.FAILED and pending_order.status == PendingOrderStatus.pending:
+                await self._mark_pending_order_cancelled(conn=conn, order_uuid=order_uuid)
+            return status
         except asyncpg.exceptions.SerializationError:
             raise
+        except InvalidArgument:
+            return SumUpCheckoutStatus.FAILED
+        except SumUpError as e:
+            self.logger.warning("SumUp lookup failed for order %s: %s", order_uuid, e)
+            return SumUpCheckoutStatus.PENDING
         except asyncpg.exceptions.PostgresError:
             self.logger.exception(f"Error checking sumup checkout for order_uuid={order_uuid}")
-            return SumUpCheckoutStatus.FAILED
+            return SumUpCheckoutStatus.PENDING
         except Exception as e:
             self.logger.exception(f"Unexpected error checking sumup checkout: {e}")
-            return SumUpCheckoutStatus.FAILED
+            return SumUpCheckoutStatus.PENDING
 
     @with_db_transaction
     @requires_customer
