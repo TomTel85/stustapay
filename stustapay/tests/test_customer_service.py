@@ -724,6 +724,36 @@ async def test_create_online_topup_checkout_rejects_paid_checkout_when_booking_f
     assert await db_connection.fetchval("select balance from account where id = $1", test_customer.id) == 120
 
 
+async def test_check_online_topup_checkout_recovers_after_sumup_lookup_error(
+    customer_service: CustomerService, db_connection: Connection, test_customer: Customer, event_node: Node
+):
+    customer_service.sumup.config.core.sumup_enabled = True
+    auth = await customer_service.login_customer(
+        uid=test_customer.user_tag_uid, pin=test_customer.user_tag_pin, node_id=event_node.id
+    )
+    assert auth is not None
+    sumup_api = OnlineTopUpSumUpApiMock(api_key="test", merchant_code="merchant")
+    customer_service.sumup._create_sumup_api = lambda merchant_code, api_key: sumup_api  # type: ignore
+    _, order_uuid = await customer_service.sumup.create_online_topup_checkout(token=auth.token, amount=20)
+    find_checkout = sumup_api.find_checkout
+
+    async def unavailable(order_uuid):
+        raise SumUpError("temporary outage")
+
+    sumup_api.find_checkout = unavailable
+    assert (
+        await customer_service.sumup.check_online_topup_checkout(token=auth.token, order_uuid=order_uuid)
+        == SumUpCheckoutStatus.PENDING
+    )
+    sumup_api.find_checkout = find_checkout
+    sumup_api.checkouts[order_uuid].status = SumUpCheckoutStatus.PAID
+    assert (
+        await customer_service.sumup.check_online_topup_checkout(token=auth.token, order_uuid=order_uuid)
+        == SumUpCheckoutStatus.PAID
+    )
+    assert await db_connection.fetchval("select count(*) from ordr where uuid = $1", order_uuid) == 1
+
+
 async def test_check_online_topup_checkout_books_paid_checkout_before_returning_paid(
     customer_service: CustomerService, db_connection: Connection, test_customer: Customer, event_node: Node
 ):

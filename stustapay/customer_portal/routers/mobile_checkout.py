@@ -12,6 +12,7 @@ from stustapay.core.http.auth_customer import CurrentAuthToken
 from stustapay.core.http.context import ContextCustomerService
 from stustapay.core.jwt import InvalidTokenError, decode, encode
 from stustapay.customer_portal.routers.common import get_customer_portal_base_url
+from stustapay.payment.sumup.api import SumUpCheckout, SumUpCheckoutStatus
 
 router = APIRouter(prefix="/mobile", tags=["mobile"])
 
@@ -23,6 +24,8 @@ class MobileCheckoutPayload(BaseModel):
 class MobileCheckoutResponse(BaseModel):
     url: str
     order_uuid: UUID
+    amount: float
+    status: SumUpCheckoutStatus
 
 
 def read_checkout_ticket(ticket: str, key: str, algorithm: str) -> dict:
@@ -72,7 +75,7 @@ async def create_mobile_checkout(
     checkout, order_uuid = await customer_service.sumup.create_online_topup_checkout(
         token=token, amount=payload.amount, customer_portal_base_url=portal
     )
-    return await mobile_checkout_response(request, customer_service, portal, checkout.id, order_uuid)
+    return await mobile_checkout_response(request, customer_service, portal, checkout, order_uuid)
 
 
 @router.post("/checkout/{order_uuid}/resume", response_model=MobileCheckoutResponse)
@@ -86,11 +89,11 @@ async def resume_mobile_checkout(
     checkout = await customer_service.sumup.resume_online_topup_checkout(
         token=token, order_uuid=order_uuid, customer_portal_base_url=portal
     )
-    return await mobile_checkout_response(request, customer_service, portal, checkout.id, order_uuid)
+    return await mobile_checkout_response(request, customer_service, portal, checkout, order_uuid)
 
 
 async def mobile_checkout_response(
-    request: Request, customer_service: ContextCustomerService, portal: str, checkout_id: str, order_uuid: UUID
+    request: Request, customer_service: ContextCustomerService, portal: str, checkout: SumUpCheckout, order_uuid: UUID
 ) -> MobileCheckoutResponse:
     public_config = await customer_service.get_api_config(base_url=portal)
     google_pay = (
@@ -103,14 +106,19 @@ async def mobile_checkout_response(
         {
             "kind": "mobile_checkout",
             "google_pay": google_pay,
-            "checkout_id": checkout_id,
+            "checkout_id": checkout.id,
             "order_uuid": str(order_uuid),
             "exp": (datetime.now(timezone.utc) + timedelta(minutes=30)).timestamp(),
         },
         config.secret_key,
         algorithm=config.jwt_token_algorithm,
     )
-    return MobileCheckoutResponse(url=f"{portal}/api/mobile/checkout?ticket={ticket}", order_uuid=order_uuid)
+    return MobileCheckoutResponse(
+        url=f"{portal}/api/mobile/checkout?ticket={ticket}",
+        order_uuid=order_uuid,
+        amount=checkout.amount,
+        status=checkout.status,
+    )
 
 
 @router.get("/checkout", response_class=HTMLResponse, include_in_schema=False)
