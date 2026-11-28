@@ -1,10 +1,13 @@
 import { NodeSeenByUser, Privilege } from "@/api";
 import { useCurrentNode, useCurrentUserHasPrivilege } from "@/hooks";
+import { FolderOutlined as FolderIcon } from "@mui/icons-material";
 import * as React from "react";
 import { EventOverview } from "../event-overview";
 import { Alert, Button, Stack, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink, Navigate } from "react-router-dom";
+import { NodeTillsOverview } from "./NodeTillsOverview";
+import { OverviewLinkList } from "./OverviewLinkList";
 
 type ActionableNodeTarget = {
   nodeId: number;
@@ -102,6 +105,7 @@ export const NodeOverview: React.FC = () => {
   const { currentNode } = useCurrentNode();
   const canAdminNode = useCurrentUserHasPrivilege("node_administration");
   const canViewStats = useCurrentUserHasPrivilege("view_node_stats");
+  const childrenTitleId = React.useId();
   const isInEventContext = currentNode.event != null || currentNode.event_node_id != null;
   const actionableDescendants = React.useMemo(() => findActionableDescendants(currentNode), [currentNode]);
   const nearestActionableDepth = actionableDescendants[0]?.depth;
@@ -113,25 +117,51 @@ export const NodeOverview: React.FC = () => {
     return <Navigate replace to={nearestActionableNodes[0].route} />;
   }
 
-  if (currentNode.event != null && !canAdminNode && canViewStats) {
+  if (isInEventContext && !canAdminNode && canViewStats) {
     return <Navigate replace to={`/node/${currentNode.id}/stats`} />;
   }
 
-  if (currentNode.event == null && isInEventContext && !canAdminNode && canViewStats) {
-    return <Navigate replace to={`/node/${currentNode.id}/stats`} />;
+  if (currentNode.event != null && !canAdminNode) {
+    return <EventOverviewFallback actionableNodes={nearestActionableNodes} />;
   }
+
+  const subareas = currentNode.children.length > 0 && (
+    <Stack component="section" spacing={1.25} aria-labelledby={childrenTitleId}>
+      <Typography component="h2" variant="h6" id={childrenTitleId}>
+        {t("nodes.childWorkspaces")}
+      </Typography>
+      <OverviewLinkList
+        labelledBy={childrenTitleId}
+        icon={FolderIcon}
+        links={currentNode.children.map((child) => ({
+          to: `/node/${child.id}`,
+          label: t(child.name),
+          description: child.description,
+        }))}
+      />
+    </Stack>
+  );
 
   if (currentNode.event != null) {
-    if (!canAdminNode) {
-      return <EventOverviewFallback actionableNodes={nearestActionableNodes} />;
-    }
-
     return (
-      <Stack spacing={2}>
-        <EventOverview />
+      <Stack spacing={3}>
+        <EventOverview>{subareas}</EventOverview>
       </Stack>
     );
   }
 
-  return <Stack spacing={2} />;
+  const canShowTills =
+    isInEventContext && canAdminNode && !currentNode.computed_forbidden_objects_at_node.includes("till");
+
+  return (
+    <Stack spacing={3}>
+      <Stack spacing={0.5} component="header" sx={{ overflowWrap: "anywhere" }}>
+        <Typography component="h1" variant="h4">
+          {t(currentNode.name)}
+        </Typography>
+        {currentNode.description && <Typography color="text.secondary">{currentNode.description}</Typography>}
+      </Stack>
+      {subareas || (canShowTills && <NodeTillsOverview node={currentNode} />)}
+    </Stack>
+  );
 };
