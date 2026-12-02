@@ -155,7 +155,7 @@ export const SharedTopUp: React.FC = () => {
       if (status === "FAILED") {
         clearPoll();
         unmountSumupCard();
-        dispatch({ type: "error", message: t("topup.cancelled.defaultMessage") });
+        dispatch({ type: "error", message: t("topup.error.paymentFailed") });
         return true;
       }
 

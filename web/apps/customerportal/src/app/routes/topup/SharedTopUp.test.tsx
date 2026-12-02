@@ -35,7 +35,7 @@ const translations: Record<string, string> = {
   "topup.error.message": "An unknown error occurred.",
   "topup.errorWhileCreatingCheckout": "Error while trying to create sumup checkout",
   "topup.shared.disabled": "Group top-up is disabled for this event.",
-  "topup.cancelled.defaultMessage": "The payment was cancelled or timed out. You can try again.",
+  "topup.error.paymentFailed": "The payment could not be completed. The top-up was not added.",
   "topup.tryAgain": "Try again",
 };
 
@@ -238,6 +238,15 @@ describe("SharedTopUp", () => {
     await advanceTimersByTime(30 * 1000);
 
     await screen.findByText("Top-up successful");
+  });
+
+  test("explains that a failed payment did not add a top-up", async () => {
+    await startSharedTopUp();
+    mockCheckSharedTopupCheckout.mockReturnValue({ unwrap: () => Promise.resolve({ status: "FAILED" }) });
+    await triggerSumupResponse("error");
+
+    await screen.findByText("The payment could not be completed. The top-up was not added.");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 
   test("shows a disabled notice when the backend reports the feature is disabled", () => {

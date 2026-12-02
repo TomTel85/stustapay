@@ -21,11 +21,15 @@ router = APIRouter(
 
 class CreateCheckoutPayload(BaseModel):
     amount: float
+    replace_order_uuid: UUID | None = None
 
 
 class CreateCheckoutResponse(BaseModel):
     checkout_id: str
     order_uuid: UUID
+    amount: float
+    currency: str
+    status: SumUpCheckoutStatus
 
 
 class CheckCheckoutPayload(BaseModel):
@@ -46,9 +50,16 @@ async def create_checkout(
     checkout, order_uuid = await customer_service.sumup.create_online_topup_checkout(
         token=token,
         amount=payload.amount,
+        replace_order_uuid=payload.replace_order_uuid,
         customer_portal_base_url=get_customer_portal_base_url(request),
     )
-    return CreateCheckoutResponse(checkout_id=checkout.id, order_uuid=order_uuid)
+    return CreateCheckoutResponse(
+        checkout_id=checkout.id,
+        order_uuid=order_uuid,
+        amount=checkout.amount,
+        currency=checkout.currency,
+        status=checkout.status,
+    )
 
 
 @router.post("/check-checkout", summary="after payment check checkout state", response_model=CheckCheckoutResponse)

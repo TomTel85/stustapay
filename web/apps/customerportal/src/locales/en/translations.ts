@@ -121,6 +121,13 @@ export const translations = {
     },
     amount: "Amount",
     amountHelper: "Choose an amount or enter your own.",
+    amountToPay: "Amount to pay: {{amount}}",
+    existingCheckout: {
+      message: "An existing payment is open for {{amount}}.",
+      resume: "Continue with {{amount}}",
+      replace: "Start a new {{amount}} top-up",
+      replaceFailed: "Could not start a new top-up. Check the existing payment and try again.",
+    },
     errorWhileCreatingCheckout: "Error while trying to create sumup checkout",
     errorAmountGreaterZero: "Amount must be greater than 0",
     errorAmountMustBeIntegral: "Cent amounts are not allowed",
@@ -179,11 +186,7 @@ export const translations = {
     error: {
       title: "Top-up failed",
       message: "An unknown error occurred.",
-    },
-    cancelled: {
-      title: "Payment cancelled",
-      message: "The payment was cancelled or timed out.",
-      defaultMessage: "The payment was cancelled or timed out. You can try again.",
+      paymentFailed: "The payment could not be completed. The top-up was not added.",
     },
   },
 } as const;

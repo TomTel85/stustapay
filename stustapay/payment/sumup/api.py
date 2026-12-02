@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime, timedelta
 
 import aiohttp
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from sftkit.error import ServiceException
 
 logger = logging.getLogger(__name__)
@@ -93,6 +93,11 @@ class SumUpCheckout(SumUpCreateCheckout):
     transaction_code: str | None = None
     transaction_id: str | None = None
     transactions: list[SumUpTransaction] = []
+
+    @field_validator("status", mode="before")
+    @classmethod
+    def normalize_expired_status(cls, status: str | SumUpCheckoutStatus) -> str | SumUpCheckoutStatus:
+        return SumUpCheckoutStatus.FAILED if status == "EXPIRED" else status
 
 
 class SumUpAvailablePaymentMethod(BaseModel):
@@ -354,7 +359,9 @@ class SumUpApi:
         except Exception:  # pylint: disable=bare-except
             return False
 
-    async def list_available_payment_methods(self, amount: float | None = None, currency: str | None = None) -> list[str]:
+    async def list_available_payment_methods(
+        self, amount: float | None = None, currency: str | None = None
+    ) -> list[str]:
         url = f"{SUMUP_API_URL}/merchants/{self.merchant_code}/payment-methods"
         query: dict[str, str | float] = {}
         if amount is not None:
@@ -382,6 +389,18 @@ class SumUpApi:
         resp = await self._get(url)
         return SumUpCheckout.model_validate(resp)
 
+    async def deactivate_checkout(self, checkout_id: str) -> None:
+        url = f"{SUMUP_CHECKOUT_URL}/{checkout_id}"
+        try:
+            async with aiohttp.ClientSession(trust_env=True, headers=self._get_sumup_auth_headers()) as session:
+                async with session.delete(
+                    url, allow_redirects=False, timeout=aiohttp.ClientTimeout(total=10)
+                ) as response:
+                    if response.status != 200:
+                        raise SumUpError("SumUp could not deactivate the checkout", status=response.status)
+        except (aiohttp.ClientError, TimeoutError) as exc:
+            raise SumUpError("Could not confirm checkout deactivation with SumUp") from exc
+
     async def list_checkouts(self) -> list[SumUpCheckout]:
         resp = await self._get(SUMUP_CHECKOUT_URL)
 
@@ -402,7 +421,7 @@ class SumUpApi:
             if len(resp) == 0:
                 logger.warning(f"No SumUp checkout found for order_uuid {order_uuid}")
                 return None
-                
+
             if len(resp) > 1:
                 logger.error(f"SumUp returned multiple checkouts for order_uuid {order_uuid}: {resp}")
                 raise SumUpError(f"SumUp returned a non-unique checkout for the order uuid {order_uuid}")

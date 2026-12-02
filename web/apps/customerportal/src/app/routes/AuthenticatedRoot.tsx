@@ -47,7 +47,7 @@ export const AuthenticatedRoot: React.FC = () => {
               // Clear the URL parameters on failure too
               window.history.replaceState({}, document.title, window.location.pathname);
               // Navigate to topup page with error state
-              navigate("/topup", { state: { apmError: true } });
+              navigate("/topup", { state: { apmPaymentFailed: true } });
             } else {
               // Payment is still pending, keep checking
               setTimeout(checkAPMPaymentStatus, 2000);

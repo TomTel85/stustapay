@@ -1249,6 +1249,18 @@
           "amount": {
             "type": "number",
             "title": "Amount"
+          },
+          "replace_order_uuid": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replace Order Uuid"
           }
         },
         "type": "object",
@@ -1267,12 +1279,26 @@
             "type": "string",
             "format": "uuid",
             "title": "Order Uuid"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SumUpCheckoutStatus"
           }
         },
         "type": "object",
         "required": [
           "checkout_id",
-          "order_uuid"
+          "order_uuid",
+          "amount",
+          "currency",
+          "status"
         ],
         "title": "CreateCheckoutResponse"
       },
