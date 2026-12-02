@@ -21,7 +21,7 @@ window.SumUpCard = {
       }
     }
 
-    async function finish(status) {
+    async function finish(status, redirect = false) {
       const buttons = panel.querySelectorAll("button");
       buttons.forEach((button) => { button.disabled = true; });
       try {
@@ -33,9 +33,14 @@ window.SumUpCard = {
         if (!response.ok) {
           throw new Error(`Simulator returned HTTP ${response.status}`);
         }
+        if (redirect) {
+          const result = await response.json();
+          window.location.assign(result.redirect_url);
+          return;
+        }
         config.onResponse?.(status === "PAID" ? "success" : "error");
       } catch (error) {
-        show(`Simulator error: ${error.message}`, [["Retry test result", () => finish(status)]]);
+        show(`Simulator error: ${error.message}`, [["Retry test result", () => finish(status, redirect)]]);
       }
     }
 
@@ -45,8 +50,8 @@ window.SumUpCard = {
       ["Require 3D Secure", () => {
         config.onResponse?.("auth-screen");
         show("Test 3D Secure challenge", [
-          ["Confirm authentication", () => finish("PAID")],
-          ["Fail authentication", () => finish("FAILED")],
+          ["Confirm authentication", () => finish("PAID", true)],
+          ["Fail authentication", () => finish("FAILED", true)],
         ]);
       }],
       ["Leave payment pending", () => {

@@ -133,7 +133,7 @@ async def serve(config: Config) -> None:
         if status not in {"PAID", "FAILED"} or checkout["status"] != "PENDING":
             raise web.HTTPConflict()
         checkout["status"] = status
-        return web.json_response({"status": status})
+        return web.json_response({"status": status, "redirect_url": checkout["redirect_url"]})
 
     async with ClientSession(timeout=ClientTimeout(total=30), skip_auto_headers={"Accept-Encoding"}) as client:
 

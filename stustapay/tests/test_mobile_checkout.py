@@ -24,6 +24,15 @@ def test_mobile_checkout_does_not_embed_account_login_credentials():
     assert "referrer" in html
 
 
+def test_mobile_checkout_marks_the_same_browser_tab_before_loading_sumup():
+    order_uuid = "bccb68b1-8273-4f4f-9f4f-e7a8a0779b98"
+    html = render_checkout("checkout-id", order_uuid)
+
+    marker = f'sessionStorage.setItem("stustapay:mobile-checkout", "{order_uuid}")'
+    assert marker in html
+    assert html.index(marker) < html.index("SumUpCard.mount")
+
+
 @pytest.mark.parametrize("status", ["PENDING", "PAID"])
 async def test_mobile_checkout_returns_actual_checkout_amount_and_status(monkeypatch, status):
     from types import SimpleNamespace

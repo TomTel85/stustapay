@@ -14,7 +14,47 @@ import { CurrencyProvider } from "@stustapay/framework";
 import { ConfigLoadErrorPage } from "./ConfigLoadErrorPage";
 import { CurrencyIdentifier } from "@stustapay/models";
 
+function getMobileCheckoutReturnUrl(): string | null {
+  if (window.location.pathname !== "/topup") {
+    return null;
+  }
+  const orderUuid = new URLSearchParams(window.location.search).get("order_uuid");
+  if (!orderUuid || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(orderUuid)) {
+    return null;
+  }
+  try {
+    if (window.sessionStorage.getItem("stustapay:mobile-checkout") === orderUuid) {
+      return `teamfestlichpay://checkout?order_uuid=${orderUuid}`;
+    }
+  } catch {
+    // The browser may disable access to session storage.
+  }
+  return null;
+}
+
+function MobileCheckoutReturn({ url }: { url: string }) {
+  const attemptedReturn = React.useRef(false);
+  React.useEffect(() => {
+    if (!attemptedReturn.current) {
+      attemptedReturn.current = true;
+      window.location.replace(url);
+    }
+  }, [url]);
+
+  return (
+    <main>
+      <p>Der Zahlungsstatus wird in der App geprüft.</p>
+      <a href={url}>Zurück zur App</a>
+    </main>
+  );
+}
+
 export function App() {
+  const mobileReturnUrl = getMobileCheckoutReturnUrl();
+  return mobileReturnUrl ? <MobileCheckoutReturn url={mobileReturnUrl} /> : <CustomerPortalApp />;
+}
+
+function CustomerPortalApp() {
   const [state, setState] = React.useState<"loading" | "loaded" | "error">("loading");
   const themeMode = "light";
 

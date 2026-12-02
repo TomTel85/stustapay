@@ -39,7 +39,9 @@ def read_checkout_ticket(ticket: str, key: str, algorithm: str) -> dict:
 
 def render_checkout(checkout_id: str, order_uuid: str, google_pay: dict | None = None) -> str:
     checkout_json = json.dumps(checkout_id).replace("<", "\\u003c")
-    return_url = json.dumps(f"teamfestlichpay://checkout?order_uuid={UUID(order_uuid)}")
+    order_uuid = str(UUID(order_uuid))
+    order_json = json.dumps(order_uuid)
+    return_url = json.dumps(f"teamfestlichpay://checkout?order_uuid={order_uuid}")
     wallet_options = (
         "googlePay:" + json.dumps(google_pay).replace("<", "\\u003c") + ","
         if google_pay
@@ -53,6 +55,9 @@ a{{color:#1768bc}}#status{{line-height:1.5}}</style>
 <h1>Guthaben aufladen</h1><div id="sumup-card"></div>
 <p id="status" role="status">Die Zahlung wird bei SumUp abgeschlossen.</p>
 <a href={return_url}>Zurück zur App</a>
+<script>
+try {{ sessionStorage.setItem("stustapay:mobile-checkout", {order_json}); }} catch {{}}
+</script>
 <script src="https://gateway.sumup.com/gateway/ecom/card/v2/sdk.js"></script>
 <script>
 SumUpCard.mount({{{wallet_options}id:'sumup-card',checkoutId:{checkout_json},locale:'de',country:'DE',
