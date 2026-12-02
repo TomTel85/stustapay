@@ -72,6 +72,8 @@ const { App } = require("./App");
 describe("Customer portal App", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    window.history.replaceState(null, "", "/");
+    window.sessionStorage.clear();
   });
 
   test("renders the maintenance page when config bootstrap fails", async () => {
@@ -93,5 +95,29 @@ describe("Customer portal App", () => {
 
     await waitFor(() => expect(screen.getByText("Customer Portal Router")).toBeTruthy());
     expect(screen.queryByText("Maintenance in progress")).toBeNull();
+  });
+
+  test("returns a matching mobile checkout before loading the portal or asking for sign-in", () => {
+    const orderUuid = "bccb68b1-8273-4f4f-9f4f-e7a8a0779b98";
+    window.history.replaceState(null, "", `/topup?order_uuid=${orderUuid}`);
+    window.sessionStorage.setItem("stustapay:mobile-checkout", orderUuid);
+    mockFetchConfig.mockResolvedValue(undefined);
+
+    render(<App />);
+
+    expect(screen.getByRole("link", { name: "Zurück zur App" }).getAttribute("href")).toBe(
+      `teamfestlichpay://checkout?order_uuid=${orderUuid}`
+    );
+    expect(mockFetchConfig).not.toHaveBeenCalled();
+  });
+
+  test("continues through the portal for a different order in the same tab", async () => {
+    window.history.replaceState(null, "", "/topup?order_uuid=bccb68b1-8273-4f4f-9f4f-e7a8a0779b98");
+    window.sessionStorage.setItem("stustapay:mobile-checkout", "8010baef-26a4-4d79-a7b5-d24976bfc44d");
+    mockFetchConfig.mockResolvedValue(undefined);
+
+    render(<App />);
+
+    expect(await screen.findByText("Customer Portal Router")).toBeTruthy();
   });
 });
