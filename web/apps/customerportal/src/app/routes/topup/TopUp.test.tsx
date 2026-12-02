@@ -26,19 +26,22 @@ const translations: Record<string, string> = {
   "topup.amountHelper": "Choose an amount or enter your own.",
   "topup.next": "Next",
   "topup.tryAgain": "Try again",
+  "topup.amountToPay": "Amount to pay: {{amount}}",
+  "topup.existingCheckout.message": "An existing payment is open for {{amount}}.",
+  "topup.existingCheckout.resume": "Continue with {{amount}}",
+  "topup.existingCheckout.replace": "Start a new {{amount}} top-up",
+  "topup.error.paymentFailed": "The payment could not be completed. The top-up was not added.",
   "topup.processingPayment": "Processing payment",
   "topup.paymentTakingTooLong": "Payment is taking longer than expected.",
   "topup.success.title": "Top-up successful",
-  "topup.cancelled.title": "Payment cancelled",
-  "topup.cancelled.message": "The payment was cancelled or timed out.",
-  "topup.cancelled.defaultMessage": "The payment was cancelled or timed out. You can try again.",
   "topup.error.message": "An unknown error occurred.",
   "topup.errorWhileCreatingCheckout": "Error while trying to create sumup checkout",
   "topup.errorAmountMustBeIntegral": "Cent amounts are not allowed",
   "topup.errorAmountGreaterZero": "Amount must be greater than 0",
 };
 
-const translate = (key: string) => translations[key] ?? key;
+const translate = (key: string, values?: Record<string, string>) =>
+  (translations[key] ?? key).replace(/{{(\w+)}}/g, (match, name) => values?.[name] ?? match);
 
 const mockCreateCheckout = jest.fn();
 const mockCheckCheckout = jest.fn();
@@ -49,7 +52,7 @@ jest.mock("@/api", () => ({
     error: undefined,
     isLoading: false,
   }),
-  useCreateCheckoutMutation: () => [mockCreateCheckout],
+  useCreateCheckoutMutation: () => [mockCreateCheckout, { isLoading: false }],
   useCheckCheckoutMutation: () => [mockCheckCheckout],
 }));
 
@@ -68,6 +71,7 @@ jest.mock("@/hooks", () => ({
     group_topup_enabled: false,
     sumup_topup_enabled: true,
     sumup_topup_payment_methods: ["card"],
+    currency_identifier: "EUR",
   }),
 }));
 
@@ -177,6 +181,9 @@ describe("TopUp", () => {
         Promise.resolve({
           checkout_id: "checkout-1",
           order_uuid: "f151823d-ce1e-4080-a38d-39583282eaeb",
+          amount: 20,
+          currency: "EUR",
+          status: "PENDING",
         }),
     });
     mockCheckCheckout.mockReturnValue({
@@ -205,6 +212,38 @@ describe("TopUp", () => {
     await startTopUp();
 
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  test("requires confirmation before mounting a pending checkout for a different amount", async () => {
+    mockCreateCheckout.mockReturnValue({
+      unwrap: () => Promise.resolve({ checkout_id: "old", order_uuid: "old-order", amount: 11, currency: "EUR", status: "PENDING" }),
+    });
+    renderTopUp();
+    fireEvent.click(screen.getByRole("button", { name: "20 EUR" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+
+    await screen.findByText("An existing payment is open for €11.00.");
+    expect(globalThis.SumUpCard.mount).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Continue with €11.00" }));
+    await screen.findByText("Amount to pay: €11.00");
+    expect(globalThis.SumUpCard.mount).toHaveBeenCalledWith(expect.objectContaining({ checkoutId: "old" }));
+  });
+
+  test("replaces only the checkout the customer confirmed and displays the new amount", async () => {
+    mockCreateCheckout.mockReturnValueOnce({
+      unwrap: () => Promise.resolve({ checkout_id: "old", order_uuid: "old-order", amount: 11, currency: "EUR", status: "PENDING" }),
+    });
+    renderTopUp();
+    fireEvent.click(screen.getByRole("button", { name: "20 EUR" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Start a new €20.00 top-up" }));
+    expect(mockCreateCheckout).toHaveBeenLastCalledWith({
+      createCheckoutPayload: { amount: 20, replace_order_uuid: "old-order" },
+    });
+    await screen.findByText("Amount to pay: €20.00");
+    expect(globalThis.SumUpCard.mount).toHaveBeenCalledTimes(1);
+    expect(globalThis.SumUpCard.mount).toHaveBeenCalledWith(expect.objectContaining({ checkoutId: "checkout-1" }));
   });
 
   test("shows quick amounts and keeps submit disabled until a valid amount is chosen", () => {
@@ -256,7 +295,7 @@ describe("TopUp", () => {
     fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "20" } });
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
 
-    await screen.findByText("Payment cancelled");
+    await screen.findByText("The payment could not be completed. The top-up was not added.");
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 
@@ -294,7 +333,7 @@ describe("TopUp", () => {
     await screen.findByText("Top-up successful");
   });
 
-  test("extended polling still resolves to a retryable cancelled state", async () => {
+  test("extended polling still resolves to a retryable failed state", async () => {
     jest.useFakeTimers();
     let checkoutStatus = "PENDING";
     mockCheckCheckout.mockImplementation(() => ({
@@ -307,7 +346,7 @@ describe("TopUp", () => {
     checkoutStatus = "FAILED";
     await advanceTimersByTime(30 * 1000);
 
-    await screen.findByText("Payment cancelled");
+    await screen.findByText("The payment could not be completed. The top-up was not added.");
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 });

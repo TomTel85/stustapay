@@ -647,9 +647,13 @@ export type CheckSharedTopupCheckoutPayload = {
 export type CreateCheckoutResponse = {
   checkout_id: string;
   order_uuid: string;
+  amount: number;
+  currency: string;
+  status: SumUpCheckoutStatus;
 };
 export type CreateCheckoutPayload = {
   amount: number;
+  replace_order_uuid?: string | null;
 };
 export type CheckCheckoutResponse = {
   status: SumUpCheckoutStatus;

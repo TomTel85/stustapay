@@ -536,6 +536,7 @@ class SumupService(Service[Config]):
         conn: Connection,
         current_customer: Customer,
         amount: float,
+        replace_order_uuid: uuid.UUID | None = None,
         customer_portal_base_url: str | None = None,
     ) -> tuple[SumUpCheckout, uuid.UUID]:
         del customer_portal_base_url
@@ -577,19 +578,29 @@ class SumupService(Service[Config]):
                 environment=existing_pending_order.sumup_environment,
                 api_factory=self._create_sumup_api,
             )
+            replace_existing = replace_order_uuid == existing_pending_order.uuid
+            if replace_existing and existing_resolved is None:
+                raise InvalidArgument("Could not confirm that the previous checkout can be replaced")
+
             existing_checkout = (
                 await existing_resolved[0].find_checkout(existing_pending_order.uuid)
                 if existing_resolved is not None
                 else None
             )
 
-            if existing_checkout is not None:
+            if existing_checkout is not None and existing_resolved is not None:
                 if existing_checkout.status == SumUpCheckoutStatus.PENDING:
-                    self.logger.info(
-                        f"Reusing existing pending online checkout {existing_checkout.id} "
-                        f"for customer {current_customer.id} and order {existing_pending_order.uuid}"
+                    same_amount = (
+                        existing_checkout.amount == amount
+                        and existing_checkout.currency == event_settings.currency_identifier
                     )
-                    return existing_checkout, existing_pending_order.uuid
+                    if not replace_existing or same_amount:
+                        self.logger.info(
+                            f"Reusing existing pending online checkout {existing_checkout.id} "
+                            f"for customer {current_customer.id} and order {existing_pending_order.uuid}"
+                        )
+                        return existing_checkout, existing_pending_order.uuid
+                    await existing_resolved[0].deactivate_checkout(existing_checkout.id)
 
                 if existing_checkout.status == SumUpCheckoutStatus.PAID:
                     self.logger.info(
@@ -606,19 +617,7 @@ class SumupService(Service[Config]):
                         )
                     return existing_checkout, existing_pending_order.uuid
 
-                if existing_checkout.status == SumUpCheckoutStatus.FAILED:
-                    self.logger.info(
-                        f"Cancelling failed online checkout for customer {current_customer.id} "
-                        f"and order {existing_pending_order.uuid}"
-                    )
-                    await self._mark_pending_order_cancelled(conn=conn, order_uuid=existing_pending_order.uuid)
-
-            if self._has_pending_order_timed_out(existing_pending_order) or existing_checkout is None:
-                self.logger.info(
-                    f"Cancelling stale or missing online checkout for customer {current_customer.id} "
-                    f"and order {existing_pending_order.uuid}"
-                )
-                await self._mark_pending_order_cancelled(conn=conn, order_uuid=existing_pending_order.uuid)
+            await self._mark_pending_order_cancelled(conn=conn, order_uuid=existing_pending_order.uuid)
 
         order_uuid = uuid.uuid4()
 

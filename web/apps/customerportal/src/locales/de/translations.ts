@@ -124,6 +124,13 @@ export const translations: NestedPartialAsStrings<Translations> = {
     },
     amount: "Betrag",
     amountHelper: "Wähle einen Betrag oder gib ihn ein.",
+    amountToPay: "Zu zahlender Betrag: {{amount}}",
+    existingCheckout: {
+      message: "Es gibt bereits eine offene Zahlung über {{amount}}.",
+      resume: "Mit {{amount}} fortfahren",
+      replace: "Neue Aufladung über {{amount}} starten",
+      replaceFailed: "Die neue Aufladung konnte nicht gestartet werden. Prüfe die offene Zahlung und versuche es erneut.",
+    },
     errorWhileCreatingCheckout: "Fehler beim erstellen der SumUp-Zahlung.",
     errorAmountGreaterZero: "Betrag muss größer als 0 sein.",
     errorAmountMustBeIntegral: "Centbeträge sind nicht erlaubt.",
@@ -182,11 +189,7 @@ export const translations: NestedPartialAsStrings<Translations> = {
     error: {
       title: "Aufladung fehlgeschlagen",
       message: "Ein unbekannter Fehler ist aufgetreten.",
-    },
-    cancelled: {
-      title: "Zahlung abgebrochen",
-      message: "Die Zahlung wurde abgebrochen oder ist abgelaufen.",
-      defaultMessage: "Die Zahlung wurde abgebrochen oder ist abgelaufen. Du kannst es erneut versuchen.",
+      paymentFailed: "Die Zahlung konnte nicht abgeschlossen werden. Es wurde kein Guthaben aufgeladen.",
     },
   },
 } as const;

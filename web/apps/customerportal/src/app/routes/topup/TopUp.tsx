@@ -15,11 +15,12 @@ import {
   LinearProgress,
   Link,
   Stack,
+  Typography,
 } from "@mui/material";
 import { Loading } from "@stustapay/components";
 import { FormCurrencyInput } from "@stustapay/form-components";
 import { toFormikValidationSchema } from "@stustapay/utils";
-import { Form, Formik, FormikHelpers } from "formik";
+import { Form, Formik } from "formik";
 import * as React from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Navigate, Link as RouterLink, useLocation } from "react-router-dom";
@@ -40,60 +41,49 @@ type FormVal = z.infer<typeof TopUpSchema>;
 
 const initialValues: FormVal = { amount: 0 };
 
+type Checkout = { amount: number; currency: string; checkoutId: string; orderUUID: string };
+
 type TopUpState =
   | { stage: "initial" }
-  | { stage: "sumup"; topupAmount: number; checkoutId: string; orderUUID: string }
+  | { stage: "confirm-amount"; checkout: Checkout; requestedAmount: number }
+  | { stage: "sumup"; checkout: Checkout }
   | { stage: "success" }
-  | { stage: "error"; message?: string }
-  | { stage: "cancelled"; message?: string };
+  | { stage: "error"; message?: string };
 
 const initialState: TopUpState = { stage: "initial" };
 
 type TopUpStateAction =
-  | { type: "created-checkout"; topupAmount: number; checkoutId: string; orderUUID: string }
+  | { type: "created-checkout"; checkout: Checkout; requestedAmount: number; requiresConfirmation: boolean }
+  | { type: "resume-checkout" }
   | { type: "sumup-success" }
   | { type: "sumup-error"; message?: string }
-  | { type: "sumup-cancelled"; message?: string }
   | { type: "reset" };
 
 const reducer = (state: TopUpState, action: TopUpStateAction): TopUpState => {
   switch (action.type) {
     case "created-checkout":
-      if (state.stage !== "initial") {
+      if (state.stage !== "initial" && state.stage !== "confirm-amount") {
         return state;
       }
-      return {
-        stage: "sumup",
-        topupAmount: action.topupAmount,
-        checkoutId: action.checkoutId,
-        orderUUID: action.orderUUID,
-      };
+      return action.requiresConfirmation
+        ? { stage: "confirm-amount", checkout: action.checkout, requestedAmount: action.requestedAmount }
+        : { stage: "sumup", checkout: action.checkout };
+    case "resume-checkout":
+      return state.stage === "confirm-amount" ? { stage: "sumup", checkout: state.checkout } : state;
     case "sumup-success":
-      // Allow success transition from both "sumup" stage (normal flow) and "initial" stage (APM redirect)
-      if (state.stage !== "sumup" && state.stage !== "initial") {
+      if (state.stage === "error" || state.stage === "success") {
         return state;
       }
       return { stage: "success" };
     case "sumup-error":
-      // Allow error transition from both "sumup" stage (normal flow) and "initial" stage (APM redirect)
-      if (state.stage !== "sumup" && state.stage !== "initial") {
+      if (state.stage === "error" || state.stage === "success") {
         return state;
       }
       return { stage: "error", message: action.message };
-    case "sumup-cancelled":
-      if (state.stage !== "sumup") {
-        return state;
-      }
-      return { stage: "cancelled", message: action.message };
     case "reset":
       return initialState;
   }
 };
-
-
-// Remove local Container definition
-
-
 type SumUpCardRespHandler = (type: SumUpResponseType, body?: unknown) => void;
 type SumUpCardLoadHandler = () => void;
 
@@ -104,7 +94,7 @@ export const TopUp: React.FC = () => {
   const config = usePublicConfig();
 
   const { data: customer, error: customerError, isLoading: isCustomerLoading } = useGetCustomerQuery();
-  const [createCheckout] = useCreateCheckoutMutation();
+  const [createCheckout, { isLoading: isCreatingCheckout }] = useCreateCheckoutMutation();
   const [checkCheckout] = useCheckCheckoutMutation();
 
   const sumupCard = React.useRef<SumUpCardInstance | undefined>(undefined);
@@ -123,6 +113,8 @@ export const TopUp: React.FC = () => {
   React.useEffect(() => {
     if (locationState?.apmSuccess) {
       dispatch({ type: "sumup-success" });
+    } else if (locationState?.apmPaymentFailed) {
+      dispatch({ type: "sumup-error", message: t("topup.error.paymentFailed") });
     } else if (locationState?.apmError) {
       dispatch({ type: "sumup-error", message: t("topup.error.message") });
     }
@@ -174,7 +166,7 @@ export const TopUp: React.FC = () => {
 
     let active = true;
 
-    checkCheckout({ checkCheckoutPayload: { order_uuid: state.orderUUID } })
+    checkCheckout({ checkCheckoutPayload: { order_uuid: state.checkout.orderUUID } })
       .unwrap()
       .then((resp) => {
         if (!active || state.stage !== "sumup") {
@@ -188,7 +180,7 @@ export const TopUp: React.FC = () => {
         } else if (resp.status === "FAILED") {
           clearCheckoutPoll();
           unmountSumupCard();
-          dispatch({ type: "sumup-cancelled", message: t("topup.cancelled.message") });
+          dispatch({ type: "sumup-error", message: t("topup.error.paymentFailed") });
         }
       })
       .catch(() => {
@@ -225,7 +217,7 @@ export const TopUp: React.FC = () => {
       if (status === "FAILED") {
         clearCheckoutPoll();
         unmountSumupCard();
-        dispatch({ type: "sumup-cancelled", message: t("topup.cancelled.message") });
+        dispatch({ type: "sumup-error", message: t("topup.error.paymentFailed") });
         return true;
       }
 
@@ -255,7 +247,7 @@ export const TopUp: React.FC = () => {
         }
 
         try {
-          const resp = await checkCheckout({ checkCheckoutPayload: { order_uuid: state.orderUUID } }).unwrap();
+          const resp = await checkCheckout({ checkCheckoutPayload: { order_uuid: state.checkout.orderUUID } }).unwrap();
           if (checkoutPollRun.current !== pollRun || state.stage !== "sumup") {
             return;
           }
@@ -347,7 +339,7 @@ export const TopUp: React.FC = () => {
         return;
       }
 
-      checkCheckout({ checkCheckoutPayload: { order_uuid: state.orderUUID } })
+      checkCheckout({ checkCheckoutPayload: { order_uuid: state.checkout.orderUUID } })
         .unwrap()
         .then((resp) => {
           if (!stalledCheckoutActive || state.stage !== "sumup") {
@@ -389,7 +381,7 @@ export const TopUp: React.FC = () => {
 
     const widgetConfig = {
       id: "sumup-card",
-      checkoutId: state.checkoutId,
+      checkoutId: state.checkout.checkoutId,
       onLoad: handleSumupCardLoad.current,
       onResponse: handleSumupCardResp.current,
       locale: i18n.language,
@@ -431,24 +423,40 @@ export const TopUp: React.FC = () => {
     return <Navigate to="/" />;
   }
 
-  const onSubmit = (values: FormVal, { setSubmitting }: FormikHelpers<FormVal>) => {
-    setSubmitting(true);
-    createCheckout({ createCheckoutPayload: values })
-      .unwrap()
-      .then((checkout) => {
-        dispatch({
-          type: "created-checkout",
+  const formatAmount = (amount: number, currency: string) =>
+    new Intl.NumberFormat(i18n.language, { style: "currency", currency }).format(amount);
+
+  const submitCheckout = async (amount: number, replaceOrderUUID?: string) => {
+    try {
+      const checkout = await createCheckout({
+        createCheckoutPayload: replaceOrderUUID ? { amount, replace_order_uuid: replaceOrderUUID } : { amount },
+      }).unwrap();
+      if (checkout.status === "PAID") {
+        dispatch({ type: "sumup-success" });
+        return;
+      }
+      if (checkout.status === "FAILED") {
+        dispatch({ type: "sumup-error", message: t("topup.error.paymentFailed") });
+        return;
+      }
+      if (checkout.status !== "PENDING" || !Number.isFinite(checkout.amount) || !/^[A-Z]{3}$/.test(checkout.currency)) {
+        throw new Error("Missing checkout amount or currency");
+      }
+      dispatch({
+        type: "created-checkout",
+        requestedAmount: amount,
+        requiresConfirmation: checkout.amount !== amount || checkout.currency !== config.currency_identifier,
+        checkout: {
+          amount: checkout.amount,
+          currency: checkout.currency,
           checkoutId: checkout.checkout_id,
-          topupAmount: values.amount,
           orderUUID: checkout.order_uuid,
-        });
-        setSubmitting(false);
-      })
-      .catch((error) => {
-        console.error(error);
-        toast.error(t("topup.errorWhileCreatingCheckout"));
-        setSubmitting(false);
+        },
       });
+    } catch (error) {
+      console.error(error);
+      toast.error(t(replaceOrderUUID ? "topup.existingCheckout.replaceFailed" : "topup.errorWhileCreatingCheckout"));
+    }
   };
 
   switch (state.stage) {
@@ -462,7 +470,7 @@ export const TopUp: React.FC = () => {
             initialValues={initialValues}
             validationSchema={toFormikValidationSchema(TopUpSchema)}
             validateOnMount
-            onSubmit={onSubmit}
+            onSubmit={({ amount }) => submitCheckout(amount)}
           >
             {(formik) => (
               <Form onSubmit={formik.handleSubmit}>
@@ -509,10 +517,36 @@ export const TopUp: React.FC = () => {
           </Formik>
         </PageContainer>
       );
+    case "confirm-amount": {
+      const existingAmount = formatAmount(state.checkout.amount, state.checkout.currency);
+      const requestedAmount = formatAmount(state.requestedAmount, config.currency_identifier);
+      return (
+        <PageContainer title={t("topup.onlineTopUp")}>
+          <Stack spacing={2}>
+            <Alert severity="warning" variant="outlined">
+              {t("topup.existingCheckout.message", { amount: existingAmount })}
+            </Alert>
+            <Button
+              variant="contained"
+              disabled={isCreatingCheckout}
+              onClick={() => void submitCheckout(state.requestedAmount, state.checkout.orderUUID)}
+            >
+              {t("topup.existingCheckout.replace", { amount: requestedAmount })}
+            </Button>
+            <Button variant="outlined" disabled={isCreatingCheckout} onClick={() => dispatch({ type: "resume-checkout" })}>
+              {t("topup.existingCheckout.resume", { amount: existingAmount })}
+            </Button>
+          </Stack>
+        </PageContainer>
+      );
+    }
     case "sumup":
       return (
         <PageContainer title={t("topup.onlineTopUp")}>
           <Stack spacing={2}>
+            <Typography fontWeight={600}>
+              {t("topup.amountToPay", { amount: formatAmount(state.checkout.amount, state.checkout.currency) })}
+            </Typography>
             <Alert severity="info" variant="outlined">
               {sumupMessage || t("topup.processingPayment")}
             </Alert>
@@ -562,33 +596,6 @@ export const TopUp: React.FC = () => {
             }}
           >
             <CancelIcon color="error" sx={{ fontSize: "10em" }} />
-          </Box>
-        </PageContainer>
-      );
-    case "cancelled":
-      return (
-        <PageContainer title={t("topup.onlineTopUp")}>
-          <Alert severity="warning">
-            <AlertTitle>{t("topup.cancelled.title")}</AlertTitle>
-            {state.message || t("topup.cancelled.defaultMessage")}
-          </Alert>
-          <Box
-            sx={{
-              display: "flex",
-              justifyContent: "center",
-              alignItems: "center",
-              mt: 4,
-              flexDirection: "column"
-            }}
-          >
-            <CancelIcon color="warning" sx={{ fontSize: "10em", mb: 2 }} />
-            <Button
-              onClick={reset}
-              variant="contained"
-              color="primary"
-            >
-              {t("topup.tryAgain")}
-            </Button>
           </Box>
         </PageContainer>
       );

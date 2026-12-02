@@ -62,6 +62,7 @@ class OnlineTopUpSumUpApiMock:
         del api_key
         self.merchant_code = merchant_code
         self.create_calls = 0
+        self.deactivated: list[str] = []
         self.checkouts: dict[uuid.UUID, SumUpCheckout] = {}
 
     async def create_sumup_checkout(self, checkout) -> SumUpCheckout:
@@ -82,6 +83,13 @@ class OnlineTopUpSumUpApiMock:
 
     async def find_checkout(self, order_uuid: uuid.UUID) -> SumUpCheckout | None:
         return self.checkouts.get(order_uuid)
+
+    async def deactivate_checkout(self, checkout_id: str) -> None:
+        checkout = next(checkout for checkout in self.checkouts.values() if checkout.id == checkout_id)
+        if checkout.status != SumUpCheckoutStatus.PENDING:
+            raise SumUpError("Checkout already processed", status=409)
+        self.deactivated.append(checkout_id)
+        checkout.status = SumUpCheckoutStatus.FAILED
 
     async def list_available_payment_methods(self) -> list[str]:
         return ["card", "apple_pay"]
@@ -549,6 +557,67 @@ async def test_create_online_topup_checkout_reuses_pending_checkout(
             "  and cashier_id is null",
         )
         == 1
+    )
+
+
+async def test_replace_online_topup_deactivates_only_the_confirmed_order(
+    customer_service: CustomerService, db_connection: Connection, test_customer: Customer, event_node: Node
+):
+    customer_service.sumup.config.core.sumup_enabled = True
+    auth = await customer_service.login_customer(
+        uid=test_customer.user_tag_uid, pin=test_customer.user_tag_pin, node_id=event_node.id
+    )
+    assert auth is not None
+    sumup_api = OnlineTopUpSumUpApiMock(api_key="test", merchant_code="merchant")
+    customer_service.sumup._create_sumup_api = lambda merchant_code, api_key: sumup_api  # type: ignore
+    create = customer_service.sumup.create_online_topup_checkout
+
+    original, original_order = await create(token=auth.token, amount=11)
+    returned, returned_order = await create(token=auth.token, amount=8, replace_order_uuid=uuid.uuid4())
+    assert (returned.id, returned.amount, returned_order) == (original.id, 11, original_order)
+    assert sumup_api.deactivated == []
+
+    replacement, replacement_order = await create(token=auth.token, amount=8, replace_order_uuid=original_order)
+    retried, retried_order = await create(token=auth.token, amount=8, replace_order_uuid=original_order)
+    assert replacement_order != original_order
+    assert (retried.id, retried.amount, retried_order) == (replacement.id, 8, replacement_order)
+    assert sumup_api.deactivated == [original.id]
+    assert sumup_api.create_calls == 2
+    assert (
+        await db_connection.fetchval("select status from pending_sumup_order where uuid=$1", original_order)
+        == PendingOrderStatus.cancelled.value
+    )
+
+
+async def test_replace_online_topup_keeps_the_order_if_sumup_cannot_deactivate_it(
+    customer_service: CustomerService,
+    db_connection: Connection,
+    test_customer: Customer,
+    event_node: Node,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    customer_service.sumup.config.core.sumup_enabled = True
+    auth = await customer_service.login_customer(
+        uid=test_customer.user_tag_uid, pin=test_customer.user_tag_pin, node_id=event_node.id
+    )
+    assert auth is not None
+    sumup_api = OnlineTopUpSumUpApiMock(api_key="test", merchant_code="merchant")
+    customer_service.sumup._create_sumup_api = lambda merchant_code, api_key: sumup_api  # type: ignore
+    create = customer_service.sumup.create_online_topup_checkout
+    original, original_order = await create(token=auth.token, amount=11)
+
+    async def cannot_deactivate(checkout_id: str) -> None:
+        assert checkout_id == original.id
+        raise SumUpError("Checkout already processed", status=409)
+
+    monkeypatch.setattr(sumup_api, "deactivate_checkout", cannot_deactivate)
+    with pytest.raises(SumUpError):
+        await create(token=auth.token, amount=8, replace_order_uuid=original_order)
+
+    assert sumup_api.create_calls == 1
+    assert (
+        await db_connection.fetchval("select status from pending_sumup_order where uuid=$1", original_order)
+        == PendingOrderStatus.pending.value
     )
 
 
