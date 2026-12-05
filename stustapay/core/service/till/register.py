@@ -412,19 +412,17 @@ class TillRegisterService(Service[Config]):
         current_user: CurrentUser,
         node: Node,
         cashier_id: int,
-        cashier_tag_uid: int,
         amount: float,
     ):
         """
         Modify a cashier's cash register balance directly from the admin interface.
         This transfers money between the cash vault and the cashier's cash register.
         """
-        del cashier_tag_uid
-        # Get the cashier's cash register
+        # Keep the drawer assigned to this cashier until the booking is complete.
         cash_register_row = await conn.fetchrow(
             "select cr.id, cr.account_id, cr.balance from usr u "
             "join cash_register_with_balance cr on u.cash_register_id = cr.id "
-            "where u.id = $1 and u.node_id = any($2)",
+            "where u.id = $1 and u.node_id = any($2) for update of u",
             cashier_id,
             node.ids_to_event_node,
         )

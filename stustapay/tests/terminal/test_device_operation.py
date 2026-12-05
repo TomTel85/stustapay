@@ -4,9 +4,11 @@ from uuid import uuid4
 import pytest
 from sftkit.error import AccessDenied, InvalidArgument, NotFound
 
+from stustapay.administration.routers.till_registers import ModifyRegisterBalancePayload, modify_register_balance
 from stustapay.core.schema.order import Button, NewSale, PaymentMethod
 from stustapay.core.schema.terminal import NewTerminal, TerminalLoginMode, UpdateTerminal
-from stustapay.core.schema.tree import CopyEventOptions, CopyEventRequest
+from stustapay.core.schema.till import NewCashRegister, NewTill
+from stustapay.core.schema.tree import CopyEventOptions, CopyEventRequest, NewNode
 from stustapay.core.schema.user import UserTag
 from stustapay.core.service.cashier import CloseOut
 from stustapay.tests.terminal.test_sale import sale_products  # noqa: F401
@@ -203,6 +205,63 @@ async def test_device_drawer_lifecycle(
         terminal_service, event_admin_token, event_node, terminal, cashier.cashier_role.id, cash_register.id
     )
     assert await shift_starts() == 2
+
+
+async def test_admin_can_fund_device_drawer_in_subnode(
+    tree_service,
+    terminal_service,
+    cashier_service,
+    till_service,
+    db_connection,
+    event_node,
+    event_admin_token,
+    event_admin_user,
+    cashier,
+    till_profile,
+):
+    node = await tree_service.create_node(
+        token=event_admin_token, node_id=event_node.id, new_node=NewNode(name="Wintermarkt", description="")
+    )
+    terminal = await terminal_service.create_terminal(
+        token=event_admin_token, node_id=node.id, terminal=NewTerminal(name="Shop", login_mode="personal")
+    )
+    till = await till_service.create_till(
+        token=event_admin_token,
+        node_id=node.id,
+        till=NewTill(name="Shop", active_profile_id=till_profile.id, terminal_id=terminal.id),
+    )
+    drawer = await till_service.register.create_cash_register(
+        token=event_admin_token, node_id=node.id, new_register=NewCashRegister(name="Shop")
+    )
+    managed = await configure(terminal_service, event_admin_token, node, terminal, cashier.cashier_role.id, drawer.id)
+    assert managed.device_user_id is not None
+    device_user = await cashier_service.get_cashier(
+        token=event_admin_token, node_id=node.id, cashier_id=managed.device_user_id
+    )
+    assert device_user is not None and device_user.is_device_identity and device_user.user_tag_uid is None
+
+    await modify_register_balance(
+        token=event_admin_token,
+        node_id=node.id,
+        payload=ModifyRegisterBalancePayload(cashier_id=device_user.id, amount=500),
+        till_service=till_service,
+        cashier_service=cashier_service,
+    )
+
+    funded_drawer = await till_service.register.get_cash_register_admin(
+        token=event_admin_token, node_id=node.id, register_id=drawer.id
+    )
+    assert funded_drawer.balance == 500
+    assert funded_drawer.current_till_id == till.id
+    assert funded_drawer.current_cashier_id == device_user.id
+    booking = await db_connection.fetchrow(
+        "select o.cashier_id, o.cash_register_id, source.type, source.node_id, tx.amount "
+        "from transaction tx join ordr o on o.id = tx.order_id join account source on source.id = tx.source_account "
+        "where tx.target_account = $1 and o.order_type = 'money_transfer' and tx.amount > 0",
+        drawer.account_id,
+    )
+    assert booking is not None
+    assert tuple(booking) == (event_admin_user[0].id, drawer.id, "cash_vault", event_node.id, 500)
 
 
 async def test_device_role_required_and_creation(terminal_service, event_admin_token, event_node, cashier):
