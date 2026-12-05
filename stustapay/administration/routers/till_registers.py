@@ -112,15 +112,15 @@ async def modify_register_balance(
     cashier_service: ContextCashierService,
     node_id: int,
 ):
-    # Get the cashier's user tag UID which is required by modify_cashier_account_balance
     cashier = await cashier_service.get_cashier(token=token, node_id=node_id, cashier_id=payload.cashier_id)
-    if not cashier.user_tag_uid:
+    if cashier is None:
+        raise HTTPException(status_code=404, detail="Cashier does not exist")
+    if not cashier.is_device_identity and not cashier.user_tag_uid:
         raise HTTPException(status_code=400, detail="Cashier does not have a user tag")
-    
+
     return await till_service.register.modify_cashier_account_balance_admin(
         token=token,
         cashier_id=payload.cashier_id,
-        cashier_tag_uid=cashier.user_tag_uid,
         amount=payload.amount,
         node_id=node_id,
     )
