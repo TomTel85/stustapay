@@ -8,6 +8,7 @@
     <!-- Allow querying the Headwind launcher package so we can use its mobile API -->
     <queries>
         <package android:name="com.hmdm.launcher" />
+        <package android:name="woyou.aidlservice.jiuiv5" />
     </queries>
 
     <uses-permission android:name="android.permission.NFC" />

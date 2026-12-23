@@ -6,26 +6,42 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.Switch
+import androidx.compose.material.SwitchDefaults
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import dagger.hilt.android.EntryPointAccessors
 import de.stustapay.stustapay.R
 import de.stustapay.stustapay.ui.common.operator.OperatorActionCard
+import de.stustapay.stustapay.ui.common.operator.OperatorPalette
 import de.stustapay.stustapay.ui.common.operator.OperatorScaffold
+import de.stustapay.stustapay.ui.hilt.DeviceConfigEntryPoint
 import de.stustapay.stustapay.ui.nav.NavDest
 
 
@@ -44,6 +60,10 @@ fun SettingsRootView(
     navigateBack: () -> Unit,
     onOpenUserManagement: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val drawer = if (LocalInspectionMode.current) null else remember(context) {
+        EntryPointAccessors.fromApplication(context.applicationContext, DeviceConfigEntryPoint::class.java).cashDrawer()
+    }
     OperatorScaffold(
         title = stringResource(R.string.root_item_settings),
         subtitle = stringResource(R.string.settings_subtitle),
@@ -60,7 +80,7 @@ fun SettingsRootView(
             val compactLayout = maxWidth < 760.dp
 
             Column(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 if (compactLayout) {
@@ -113,6 +133,30 @@ fun SettingsRootView(
                         icon = Icons.Filled.WbSunny,
                         onClick = { navController.navigate(SettingsNavDest.display.route) },
                         modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                if (drawer?.supported == true) {
+                    var enabled by remember(drawer) { mutableStateOf(drawer.enabled) }
+                    OperatorActionCard(
+                        title = stringResource(R.string.cash_drawer_title),
+                        description = stringResource(R.string.cash_drawer_description),
+                        icon = Icons.Filled.PointOfSale,
+                        modifier = Modifier.fillMaxWidth().toggleable(value = enabled, role = Role.Switch) {
+                            drawer.enabled = it
+                            enabled = it
+                        },
+                        trailingContent = {
+                            Switch(
+                                checked = enabled,
+                                onCheckedChange = null,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = OperatorPalette.accent,
+                                    uncheckedThumbColor = OperatorPalette.subtitle,
+                                    uncheckedTrackColor = OperatorPalette.subtitle,
+                                ),
+                            )
+                        },
                     )
                 }
 

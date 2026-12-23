@@ -6,8 +6,11 @@ import de.stustapay.api.models.CompletedTopUp
 import de.stustapay.api.models.NewSale
 import de.stustapay.api.models.NewTicketSale
 import de.stustapay.api.models.NewTopUp
+import de.stustapay.api.models.PaymentMethod
 import de.stustapay.libssp.net.Response
 import de.stustapay.libssp.util.waitFor
+import de.stustapay.stustapay.device.CashDrawer
+import de.stustapay.stustapay.device.confirmedCashId
 import de.stustapay.stustapay.model.InfallibleApiRequest
 import de.stustapay.stustapay.model.InfallibleApiResponse
 import de.stustapay.stustapay.netsource.TicketRemoteDataSource
@@ -26,6 +29,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -47,6 +51,7 @@ sealed interface InfallibleState {
 
 @Singleton
 class InfallibleRepository @Inject constructor(
+    private val cashDrawer: CashDrawer,
     private val dataSource: InfallibleApiRequestLocalDataSource,
     private val topUpApi: TopUpRemoteDataSource,
     private val ticketApi: TicketRemoteDataSource,
@@ -108,7 +113,16 @@ class InfallibleRepository @Inject constructor(
             }
         }
 
+    // Only arm a local checkout or an explicit retry. Restoring a saved request must never open the drawer.
+    @Volatile
+    private var activeCashId: UUID? = null
+
     private suspend fun updateRequest(req: InfallibleApiRequest) {
+        activeCashId = when (req) {
+            is InfallibleApiRequest.TopUp -> req.topUp.uuid.takeIf { req.topUp.paymentMethod == PaymentMethod.cash }
+            is InfallibleApiRequest.TicketSale -> req.ticketSale.uuid.takeIf { req.ticketSale.paymentMethod == PaymentMethod.cash }
+            is InfallibleApiRequest.Sale -> null
+        }.takeIf { req.status() is InfallibleApiRequest.Status.Normal }
         dataSource.update(req)
     }
 
@@ -187,6 +201,8 @@ class InfallibleRepository @Inject constructor(
                     Log.i("infallible", "success - clearing")
                     // remove successful pending request
                     clearRequest()
+                    activeCashId?.let { cashDrawer.onBooking(it, response.confirmedCashId()) }
+                    activeCashId = null
                 } else {
                     Log.i("infallible", "fail - marking as failed")
                     // store that it has failed
@@ -235,7 +251,12 @@ class InfallibleRepository @Inject constructor(
         return ret
     }
 
-    suspend fun bookSale(newSale: NewSale): Response<de.stustapay.stustapay.offline.SaleBookingOutcome> = offlineSales.book(newSale)
+    suspend fun bookSale(newSale: NewSale): Response<de.stustapay.stustapay.offline.SaleBookingOutcome> =
+        offlineSales.book(newSale).also { response ->
+            if (newSale.paymentMethod == PaymentMethod.cash) {
+                cashDrawer.onBooking(newSale.uuid, response.confirmedCashId())
+            }
+        }
 
     /** when the request was delivered, and its result dismissed */
     suspend fun dismissSuccess() {

@@ -197,6 +197,7 @@ dependencies {
     // Headwind MDM mobile API (AAR must be placed in app/libs/)
     // Download latest hmdm-<version>.aar from Headwind MDM and place it as libs/hmdm-1.1.7.aar
     implementation files('libs/hmdm-1.1.7.aar')
+    implementation 'com.sunmi:printerlibrary:1.0.24'
 
     implementation "androidx.room:room-runtime:2.7.2"
     implementation "androidx.room:room-ktx:2.7.2"

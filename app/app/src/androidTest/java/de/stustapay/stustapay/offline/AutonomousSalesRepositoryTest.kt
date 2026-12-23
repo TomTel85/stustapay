@@ -1,17 +1,29 @@
 package de.stustapay.stustapay.offline
 
 import android.content.Context
+import android.util.Log
+import androidx.datastore.core.DataStoreFactory
 import androidx.room.withTransaction
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ionspin.kotlin.bignum.integer.toBigInteger
 import de.stustapay.api.models.*
 import de.stustapay.libssp.net.Response
+import de.stustapay.stustapay.MainApplication
+import de.stustapay.stustapay.device.CashDrawer
+import de.stustapay.stustapay.device.withSunmiPrinter
 import de.stustapay.stustapay.model.RegistrationState
+import de.stustapay.stustapay.netsource.TicketRemoteDataSource
+import de.stustapay.stustapay.netsource.TopUpRemoteDataSource
+import de.stustapay.stustapay.repository.InfallibleRepository
+import de.stustapay.stustapay.storage.InfallibleApiRequestLocalDataSource
+import de.stustapay.stustapay.storage.InfallibleApiRequestSerializer
+import de.stustapay.stustapay.ui.device.DeviceConfigProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.decodeFromString
@@ -587,6 +599,43 @@ class AutonomousSalesRepositoryTest {
         assertFalse(repo.onlineAuthenticated.value)
         assertNull(repo.restoredUser())
         assertEquals(preparations, transport.preparations)
+    }
+
+    // Explicit opt-in only. This sends a real pulse to the attached cash drawer.
+    @Test fun sunmiCashDrawerOpensOnceForConfirmedSale() = test {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("openCashDrawer") == "true")
+        val drawer = CashDrawer(context, DeviceConfigProvider(context))
+        assumeTrue(drawer.supported)
+        val api = (context.applicationContext as MainApplication).terminalApiAccessor
+        val pending = DataStoreFactory.create(InfallibleApiRequestSerializer) { context.cacheDir.resolve("$name.pb") }
+        val checkout = InfallibleRepository(drawer, InfallibleApiRequestLocalDataSource(pending),
+            TopUpRemoteDataSource(api), TicketRemoteDataSource(api), repo)
+        val original = drawer.enabled
+        prepare()
+        try {
+            withSunmiPrinter(context) { printer ->
+                fun status() = runCatching { printer.drawerStatus }.getOrNull()
+                val before = printer.openDrawerTimes
+                Log.i("CashDrawerTest", "Before: count=$before status=${status()}")
+                drawer.enabled = false
+                assertTrue(checkout.bookSale(sale(PaymentMethod.cash)) is Response.OK)
+                delay(250)
+                drawer.enabled = true
+                assertTrue(checkout.bookSale(sale(PaymentMethod.sumup)) is Response.OK)
+                assertEquals(before, printer.openDrawerTimes)
+                val cash = sale(PaymentMethod.cash)
+                assertTrue(repo.check(cash) is Response.OK)
+                assertTrue(checkout.bookSale(cash) is Response.OK)
+                assertTrue(checkout.bookSale(cash) is Response.OK)
+                delay(1000)
+                val after = printer.openDrawerTimes
+                Log.i("CashDrawerTest", "After: count=$after status=${status()}")
+                assertEquals(before + 1, after)
+                assertEquals(3, transport.books)
+            }
+        } finally {
+            drawer.enabled = original
+        }
     }
 
     @Test fun cashAndCardContinueOnlineWhileAnUnrelatedSaleNeedsClarification() = test {
