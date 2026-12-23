@@ -621,7 +621,7 @@ class SaleViewModel @Inject constructor(
                     is Response.OK -> {
                         if (confirmedCents(registerResponse.data.totalPrice) != confirmedCents(sale.totalPrice)) {
                             clearAutoBookCountdown()
-                            _saleStatus.update { it.afterCardPaymentCancelled(newSale.uuid) }
+                            _saleStatus.update { it.withNewCardPaymentId(newSale.uuid) }
                             _status.update { context.getString(R.string.card_payment_amount_changed) }
                             _navState.update { SalePage.ProductSelect }
                             saleRepository.cancelPendingSale(newSale.uuid)
@@ -633,6 +633,8 @@ class SaleViewModel @Inject constructor(
                     }
                     is Response.Error -> {
                         clearAutoBookCountdown()
+                        // The server might have registered this ID before the response was lost.
+                        _saleStatus.update { it.withNewCardPaymentId(newSale.uuid) }
                         _status.update { registerResponse.msg() }
                         if (registerResponse is Response.Error.Service) _navState.update { SalePage.Error }
                         false
@@ -642,10 +644,10 @@ class SaleViewModel @Inject constructor(
             when (paymentResult) {
                 null -> return
                 is ECPaymentResult.Failure -> {
-                    if (paymentResult.retryWithNewId || (!paymentResult.mayHaveCreatedCharge &&
-                        saleRepository.cancelPendingSale(newSale.uuid) is Response.OK)) {
-                        _saleStatus.update { it.afterCardPaymentCancelled(newSale.uuid) }
+                    if (paymentResult.retryWithNewId || paymentResult.shouldCancelPendingOrder) {
+                        _saleStatus.update { it.withNewCardPaymentId(newSale.uuid) }
                     }
+                    if (paymentResult.shouldCancelPendingOrder) saleRepository.cancelPendingSale(newSale.uuid)
                     if (paymentResult.previousPaymentBooked) clearSale()
                     _status.update { context.getString(R.string.topup_status_ec_result, paymentResult.msg) }
                     return

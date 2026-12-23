@@ -265,7 +265,7 @@ class TopUpViewModel @Inject constructor(
                 is ECPaymentResult.Failure -> {
                     if (paymentResult.previousPaymentBooked) clearDraft()
                     _status.update { context.getString(R.string.topup_status_ec_result, paymentResult.msg) }
-                    if (!paymentResult.mayHaveCreatedCharge) {
+                    if (paymentResult.shouldCancelPendingOrder) {
                         topUpApi.cancelPendingTopUp(newTopUp.uuid)
                     }
                     return

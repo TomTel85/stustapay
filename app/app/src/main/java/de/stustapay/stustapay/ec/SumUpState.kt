@@ -11,6 +11,11 @@ sealed interface SumUpState {
         }
     }
 
+    /** Login or reader settings returned without starting a transaction. */
+    data object Ready : SumUpState {
+        override fun msg() = "sumup ready"
+    }
+
     data class Started(
         val transactionId: String
     ) : SumUpState {

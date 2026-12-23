@@ -16,10 +16,12 @@ import de.stustapay.stustapay.ec.isTapToPayEnabledForTill
 import de.stustapay.stustapay.net.TerminalApiAccessor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import javax.inject.Inject
@@ -32,7 +34,10 @@ sealed interface ECPaymentResult {
         val mayHaveCreatedCharge: Boolean = false,
         val previousPaymentBooked: Boolean = false,
         val retryWithNewId: Boolean = false,
-    ) : ECPaymentResult
+        val registered: Boolean = true,
+    ) : ECPaymentResult {
+        val shouldCancelPendingOrder get() = registered && !mayHaveCreatedCharge
+    }
 }
 
 internal sealed interface TapToPayResolution {
@@ -42,6 +47,7 @@ internal sealed interface TapToPayResolution {
 
 internal fun resolveTapToPayState(paymentState: SumUpState): TapToPayResolution = when (paymentState) {
     is SumUpState.None,
+    is SumUpState.Ready,
     is SumUpState.Started -> TapToPayResolution.Complete(
         ECPaymentResult.Failure("Tap To Pay not finished? ${paymentState.msg()}")
     )
@@ -91,10 +97,15 @@ internal fun verifiedCardPaymentResult(
 internal fun pendingPaymentMayHaveLaunched(hasPayment: Boolean, sdkLaunched: Boolean?): Boolean =
     hasPayment && sdkLaunched != false
 
-internal fun shouldRetryWithNewPaymentId(pendingId: String, currentId: String, sdkLaunched: Boolean?): Boolean =
-    pendingId == currentId && !pendingPaymentMayHaveLaunched(true, sdkLaunched)
+// A pending payment belongs to one order, never to the entire terminal.
+internal fun pendingAttemptForOrder(pendingId: String?, currentId: String, sdkLaunched: Boolean?): Boolean =
+    pendingPaymentMayHaveLaunched(pendingId == currentId, sdkLaunched)
 
-internal fun wasPaymentReleased(releasedId: String?, paymentId: String): Boolean = releasedId == paymentId
+internal fun unconfirmedPayment(message: String) = ECPaymentResult.Failure(
+    msg = message,
+    mayHaveCreatedCharge = true,
+    retryWithNewId = true,
+)
 
 @Singleton
 class ECPaymentRepository @Inject constructor(
@@ -155,56 +166,54 @@ class ECPaymentRepository @Inject constructor(
         if (!paymentMutex.tryLock()) return ECPaymentResult.Failure(appContext.getString(R.string.card_payment_busy), true)
         try {
             val pendingId = pendingPayment.getString("uuid", null)
-            if (wasPaymentReleased(pendingPayment.getString("released_uuid", null), ecPayment.id)) {
-                return ECPaymentResult.Failure(
-                    appContext.getString(R.string.card_payment_released_retry),
-                    mayHaveCreatedCharge = true,
-                    retryWithNewId = true,
-                )
-            }
-            if (pendingId != null) {
-                val launchFlag = if (pendingPayment.contains("sdk_launched")) {
-                    pendingPayment.getBoolean("sdk_launched", true)
-                } else {
-                    null // Older app versions stored no launch state, so treat their attempts as ambiguous.
+            val launched = pendingPayment.getBoolean("sdk_launched", true)
+            if (pendingAttemptForOrder(pendingId, ecPayment.id, launched)) {
+                // A previous checkout for this very order may already have succeeded.
+                val orderUuid = runCatching { UUID.fromString(ecPayment.id) }.getOrNull()
+                val status = orderUuid?.let { id ->
+                    (api.execute { it.order()?.getCardPaymentStatus(id) } as? Response.OK)?.data
                 }
-                if (!pendingPaymentMayHaveLaunched(true, launchFlag)) {
-                    storePendingPayment(null)
-                    if (shouldRetryWithNewPaymentId(pendingId, ecPayment.id, launchFlag)) return ECPaymentResult.Failure(
-                        appContext.getString(R.string.card_payment_prelaunch_retry),
-                        retryWithNewId = true,
-                    )
-                } else {
-                    val orderUuid = runCatching { UUID.fromString(pendingId) }.getOrNull()
-                        ?: return ECPaymentResult.Failure(
-                            appContext.getString(R.string.card_payment_pending, pendingId), true,
-                        )
-                    val response = api.execute { it.order()?.getCardPaymentStatus(orderUuid) }
-                    when ((response as? Response.OK)?.data) {
-                        PendingOrderStatus.booked -> {
-                            storePendingPayment(null)
-                            return ECPaymentResult.Failure(
-                                appContext.getString(R.string.card_payment_previous_booked, pendingId),
-                                mayHaveCreatedCharge = true, previousPaymentBooked = true,
-                            )
-                        }
-                        PendingOrderStatus.cancelled -> {
-                            storePendingPayment(null)
-                            if (pendingId == ecPayment.id) return ECPaymentResult.Failure(
-                                appContext.getString(R.string.card_payment_previous_cancelled),
-                                mayHaveCreatedCharge = true, retryWithNewId = true,
-                            )
-                        }
-                        else -> return ECPaymentResult.Failure(
-                            appContext.getString(R.string.card_payment_pending, pendingId), true,
+                return when (status) {
+                    PendingOrderStatus.booked -> {
+                        storePendingPayment(null)
+                        ECPaymentResult.Failure(
+                            appContext.getString(R.string.card_payment_previous_booked, ecPayment.id),
+                            mayHaveCreatedCharge = true, previousPaymentBooked = true,
                         )
                     }
+                    PendingOrderStatus.cancelled -> {
+                        storePendingPayment(null)
+                        ECPaymentResult.Failure(
+                            appContext.getString(R.string.card_payment_previous_cancelled),
+                            registered = false, retryWithNewId = true,
+                        )
+                    }
+                    else -> unconfirmedPayment(appContext.getString(R.string.card_payment_pending, ecPayment.id))
                 }
+            }
+            if (pendingId == ecPayment.id || pendingPayment.getString("released_uuid", null) == ecPayment.id) {
+                val message = if (pendingId == ecPayment.id) {
+                    R.string.card_payment_prelaunch_retry
+                } else {
+                    R.string.card_payment_released_retry
+                }
+                return ECPaymentResult.Failure(appContext.getString(message), registered = false, retryWithNewId = true)
             }
 
             terminalConfigRepository.fetchConfig(keepTrying = false)
+            val useTapToPay = PaymentCapability.supportsTapToPay(context) && isTapToPayEnabledForTill() &&
+                try {
+                    withTimeoutOrNull(6 * 60 * 1000L) { tapToPay.initialize(context) } == true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    false
+                }
+            if (!useTapToPay) {
+                prepareReader(context)?.let { return ECPaymentResult.Failure(it, registered = false) }
+            }
             if (!storePendingPayment(ecPayment.id, sdkLaunched = false)) return ECPaymentResult.Failure(
-                appContext.getString(R.string.card_payment_storage_failed),
+                appContext.getString(R.string.card_payment_storage_failed), registered = false,
             )
             if (!register()) {
                 // The backend may have registered the UUID before the response was lost.
@@ -212,7 +221,7 @@ class ECPaymentRepository @Inject constructor(
             }
             val result = try {
                 withTimeoutOrNull(6 * 60 * 1000L) {
-                    if (PaymentCapability.supportsTapToPay(context) && isTapToPayEnabledForTill()) {
+                    if (useTapToPay) {
                         payWithTapToPay(context, ecPayment) { markSdkLaunched(ecPayment.id) }
                     } else {
                         payWithCardReader(context, ecPayment) { markSdkLaunched(ecPayment.id) }
@@ -222,13 +231,16 @@ class ECPaymentRepository @Inject constructor(
                 throw e
             } catch (_: Exception) {
                 null
-            } ?: if (pendingPayment.getBoolean("sdk_launched", true)) {
-                ECPaymentResult.Failure(appContext.getString(R.string.card_payment_pending, ecPayment.id), true)
-            } else {
-                ECPaymentResult.Failure(appContext.getString(R.string.card_payment_not_started))
             }
-            if (result is ECPaymentResult.Failure && !result.mayHaveCreatedCharge) storePendingPayment(null)
-            return result
+            if (result is ECPaymentResult.Success) return result
+
+            val failure = result as? ECPaymentResult.Failure
+            if (failure?.mayHaveCreatedCharge ?: pendingPayment.getBoolean("sdk_launched", true)) {
+                // Warn once. Keep the old order for reconciliation and never re-submit it.
+                return unconfirmedPayment(appContext.getString(R.string.card_payment_pending, ecPayment.id))
+            }
+            storePendingPayment(null)
+            return failure ?: ECPaymentResult.Failure(appContext.getString(R.string.card_payment_not_started))
         } finally {
             paymentMutex.unlock()
         }
@@ -284,19 +296,23 @@ class ECPaymentRepository @Inject constructor(
             false
         }
 
+    private suspend fun prepareReader(context: Activity): String? {
+        return try {
+            withTimeout(6 * 60 * 1000L) { sumUp.prepareReader(context) }
+        } catch (_: TimeoutCancellationException) {
+            appContext.getString(R.string.card_payment_not_started)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            appContext.getString(R.string.card_payment_not_started)
+        }
+    }
+
     private suspend fun payWithTapToPay(
         context: Activity,
         ecPayment: ECPayment,
         beforeSdkLaunch: () -> Boolean,
     ): ECPaymentResult {
-        if (!tapToPay.initialize(context)) {
-            android.util.Log.w(
-                "ECPaymentRepository",
-                "Tap To Pay initialization failed, falling back to card reader: ${tapToPay.status.value}",
-            )
-            return payWithCardReader(context, ecPayment, beforeSdkLaunch)
-        }
-
         val paymentState = try {
             tapToPay.pay(ecPayment, beforeSdkLaunch).also {
                 if (it is SumUpState.Failed || it is SumUpState.Error) delay(1200)
@@ -306,7 +322,10 @@ class ECPaymentRepository @Inject constructor(
         }
 
         return when (val resolution = resolveTapToPayState(paymentState)) {
-            TapToPayResolution.FallbackToReader -> payWithCardReader(context, ecPayment, beforeSdkLaunch)
+            TapToPayResolution.FallbackToReader -> {
+                prepareReader(context)?.let { return ECPaymentResult.Failure(it) }
+                payWithCardReader(context, ecPayment, beforeSdkLaunch)
+            }
             is TapToPayResolution.Complete -> resolution.result
         }
     }
@@ -329,6 +348,7 @@ class ECPaymentRepository @Inject constructor(
 
         return when (sumUpState) {
             is SumUpState.None,
+            is SumUpState.Ready,
             is SumUpState.Started -> ECPaymentResult.Failure("SumUp not finished? ${sumUpState.msg()}")
 
             is SumUpState.Error -> ECPaymentResult.Failure(

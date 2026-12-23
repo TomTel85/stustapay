@@ -50,7 +50,7 @@ enum class PostPaymentPage(val route: String) {
 }
 
 internal fun shouldCancelPendingCardPayment(paymentResult: ECPaymentResult.Failure): Boolean {
-    return !paymentResult.mayHaveCreatedCharge
+    return paymentResult.shouldCancelPendingOrder
 }
 
 @HiltViewModel

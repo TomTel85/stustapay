@@ -39,11 +39,33 @@ class ECPaymentRepositoryTest {
         assertEquals(true, pendingPaymentMayHaveLaunched(true, true))
         assertEquals(true, pendingPaymentMayHaveLaunched(true, null))
         assertEquals(false, pendingPaymentMayHaveLaunched(false, null))
-        assertEquals(true, shouldRetryWithNewPaymentId("same", "same", false))
-        assertEquals(false, shouldRetryWithNewPaymentId("same", "same", true))
-        assertEquals(false, shouldRetryWithNewPaymentId("same", "other", false))
-        assertEquals(true, wasPaymentReleased("released", "released"))
-        assertEquals(false, wasPaymentReleased("released", "other"))
+    }
+
+    @Test
+    fun `another order never waits for the previous terminal payment`() {
+        for (launch in listOf(true, false, null)) {
+            assertEquals(false, pendingAttemptForOrder("old", "new", launch))
+            assertEquals(false, pendingAttemptForOrder(null, "new", launch))
+        }
+        assertEquals(true, pendingAttemptForOrder("same", "same", true))
+        assertEquals(true, pendingAttemptForOrder("same", "same", null))
+        assertEquals(false, pendingAttemptForOrder("same", "same", false))
+    }
+
+    @Test
+    fun `uncertain checkout leaves server order intact and permits an explicit retry`() {
+        val result = unconfirmedPayment("Check SumUp")
+        assertTrue(result.mayHaveCreatedCharge)
+        assertTrue(result.retryWithNewId)
+        assertEquals(false, result.shouldCancelPendingOrder)
+    }
+
+    @Test
+    fun `reader setup failure does not cancel an unregistered order`() {
+        val result = ECPaymentResult.Failure("No reader", registered = false)
+        assertEquals(false, result.shouldCancelPendingOrder)
+        assertEquals(false, result.mayHaveCreatedCharge)
+        assertTrue(ECPaymentResult.Failure("Declined").shouldCancelPendingOrder)
     }
 
     private fun assertRequiresReconciliation(expectedId: String, actualId: String?) {

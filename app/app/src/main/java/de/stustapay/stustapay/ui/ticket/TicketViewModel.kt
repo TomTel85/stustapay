@@ -278,7 +278,7 @@ class TicketViewModel @Inject constructor(
         when (ecResult) {
             null -> return
             is ECPaymentResult.Failure -> {
-                if (!ecResult.mayHaveCreatedCharge) {
+                if (ecResult.shouldCancelPendingOrder) {
                     // oh dear, the ec payment failed - let's tell the backend.
                     ticketApi.cancelPendingTicketSale(orderUUID = newSale.uuid)
                 }

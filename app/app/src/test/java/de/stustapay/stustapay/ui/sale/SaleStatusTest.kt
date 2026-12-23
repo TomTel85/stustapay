@@ -4,6 +4,8 @@ import com.ionspin.kotlin.bignum.integer.toBigInteger
 import de.stustapay.api.models.TerminalTillConfig
 import de.stustapay.api.models.PaymentMethod
 import de.stustapay.api.models.PendingSale
+import de.stustapay.stustapay.repository.pendingAttemptForOrder
+import de.stustapay.stustapay.repository.unconfirmedPayment
 import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,7 +18,7 @@ class SaleStatusTest {
         val status = checkedCardSale()
         val firstAttempt = status.getNewSale(method = PaymentMethod.sumup)
 
-        val retryStatus = status.afterCardPaymentCancelled(firstAttempt.uuid)
+        val retryStatus = status.withNewCardPaymentId(firstAttempt.uuid)
         val retry = retryStatus.getNewSale(method = PaymentMethod.sumup)
 
         assertNotEquals(firstAttempt.uuid, retry.uuid)
@@ -27,9 +29,22 @@ class SaleStatusTest {
     }
 
     @Test
+    fun `unconfirmed checkout cannot block the next explicit attempt on the same cart`() {
+        val status = checkedCardSale()
+        val previous = status.getNewSale(method = PaymentMethod.sumup)
+        val failure = unconfirmedPayment("Verify with SumUp")
+        val next = if (failure.retryWithNewId) status.withNewCardPaymentId(previous.uuid) else status
+        val retry = next.getNewSale(method = PaymentMethod.sumup)
+
+        assertEquals(previous.copy(uuid = retry.uuid), retry)
+        assertFalse(pendingAttemptForOrder(previous.uuid.toString(), retry.uuid.toString(), true))
+        assertFalse(failure.shouldCancelPendingOrder)
+    }
+
+    @Test
     fun `cancellation for another attempt does not change the current sale`() {
         val status = checkedCardSale()
-        assertEquals(status, status.afterCardPaymentCancelled(UUID.randomUUID()))
+        assertEquals(status, status.withNewCardPaymentId(UUID.randomUUID()))
     }
 
     private fun checkedCardSale(): SaleStatus = SaleStatus(

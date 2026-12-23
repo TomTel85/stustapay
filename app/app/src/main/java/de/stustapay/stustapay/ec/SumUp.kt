@@ -15,11 +15,15 @@ import com.sumup.merchant.reader.api.SumUpCardReaderPageContract
 import com.sumup.merchant.reader.models.SavedCardReaderDetailsResult
 import com.sumup.merchant.reader.api.SumUpLogin
 import com.sumup.merchant.reader.api.SumUpPayment
+import de.stustapay.stustapay.R
 import de.stustapay.stustapay.repository.TerminalConfigRepository
 import de.stustapay.stustapay.repository.TerminalConfigState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 import com.sumup.reader.sdk.api.SumUpState as SumUpReaderState
@@ -88,6 +92,22 @@ data class SumUpReaderInfo(
     val model: String? = null,
     val lastKnownBatteryPercentage: Int? = null,
 )
+
+/** Pairing is separate from checkout. Returning from settings alone does not prove a connection. */
+internal suspend fun connectSumUpReader(
+    connected: () -> Boolean,
+    hasSavedReader: () -> Boolean,
+    reconnect: suspend () -> Unit,
+    pair: suspend () -> Unit,
+): Boolean {
+    if (connected()) return true
+    if (hasSavedReader()) {
+        reconnect()
+        if (connected()) return true
+    }
+    pair()
+    return connected()
+}
 
 internal fun sumUpCheckoutFailure(resultCode: Int, message: String?): SumUpState.Error {
     val result = SumUp.SumUpResultCode.fromInt(resultCode)
@@ -207,7 +227,7 @@ class SumUp @Inject constructor(
         ) { result -> paymentResult(activity, result.resultCode, result.data?.extras) }
         cardReaderLauncher = activity.activityResultRegistry.register(
             "sumup.reader", activity, SumUpCardReaderPageContract()
-        ) { result -> cardReaderResult(activity, result.resultCode, result.data?.extras) }
+        ) { cardReaderResult(activity) }
         activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onDestroy(owner: LifecycleOwner) {
                 if (attachedActivity === activity) {
@@ -330,25 +350,6 @@ class SumUp @Inject constructor(
     }
 
 
-    private fun nextActionIfOk(context: Activity, extras: Bundle?) {
-        if (extras == null) {
-            _paymentStatus.update { SumUpState.Error("no intent extras") }
-            return
-        }
-
-        val resultMsg = extras.getString(SumUpAPI.Response.MESSAGE)
-        when (val result = SumUpResultCode.fromInt(extras.getInt(SumUpAPI.Response.RESULT_CODE))) {
-            SumUpResultCode.SUCCESSFUL -> {
-                _paymentStatus.update { SumUpState.Started("done: $resultMsg") }
-                nextAction(context)
-            }
-
-            else -> {
-                _paymentStatus.update { SumUpState.Error("bad sumup result: $result: $resultMsg") }
-            }
-        }
-    }
-
     private suspend fun setState(
         target: SumUpAction,
         payment: ECPayment? = null,
@@ -465,6 +466,43 @@ class SumUp @Inject constructor(
         refreshReaderInfo()
     }
 
+    /** No payment or checkout callback is installed while the operator pairs the reader. */
+    suspend fun prepareReader(context: Activity): String? {
+        if (!ensureInitialized()) return "SumUp API not initialized"
+        val cfg = when (val config = fetchConfig()) {
+            is SumUpConfigState.OK -> config.cfg
+            is SumUpConfigState.Error -> return toUserFacingSumUpConfigError(config.msg)
+        }
+        if (SumUpAPI.isLoggedIn() && _loginApiKeyUsed != cfg.apiKey) SumUpAPI.logout()
+        if (!SumUpAPI.isLoggedIn()) {
+            tokenLogin(context)
+            val login = paymentStatus.first { it !is SumUpState.None && it !is SumUpState.Started }
+            if (login != SumUpState.Ready) return login.msg()
+        }
+        if (!isExpectedSumUpMerchant(SumUpAPI.getCurrentMerchant()?.merchantCode, cfg.merchantCode)) {
+            logout()
+            return "SumUp merchant mismatch"
+        }
+        val connected = connectSumUpReader(
+            connected = { SumUpAPI.isCardReaderConnected() },
+            hasSavedReader = ::hasSavedReader,
+            reconnect = {
+                SumUpAPI.prepareForCheckout()
+                withTimeoutOrNull(5_000L) {
+                    while (!SumUpAPI.isCardReaderConnected()) delay(200)
+                }
+            },
+            pair = {
+                cardReaderSettings(context)
+                paymentStatus.first { it !is SumUpState.None && it !is SumUpState.Started }
+            },
+        )
+        return if (connected) null else context.getString(R.string.ec_reader_disconnected)
+    }
+
+    private fun hasSavedReader() =
+        SumUpAPI.getSavedCardReaderDetails() is SavedCardReaderDetailsResult.SavedCardReaderDetails
+
     /**
      * initiates a ec payment.
      *
@@ -500,7 +538,7 @@ class SumUp @Inject constructor(
             return
         }
         // wake the device for a faster experience
-        if (SumUpAPI.isLoggedIn()) {
+        if (SumUpAPI.isLoggedIn() && hasSavedReader()) {
             SumUpAPI.prepareForCheckout()
         }
     }
@@ -544,7 +582,7 @@ class SumUp @Inject constructor(
             _paymentStatus.update { SumUpState.Error("sumup api not initialized") }
             return false
         }
-        if (!SumUpAPI.isLoggedIn()) {
+        if (!SumUpAPI.isLoggedIn() || !hasSavedReader()) {
             return false
         }
 
@@ -613,16 +651,15 @@ class SumUp @Inject constructor(
 
         val resultMsg = extras.getString(SumUpAPI.Response.MESSAGE)
         when (val result = SumUpResultCode.fromInt(extras.getInt(SumUpAPI.Response.RESULT_CODE))) {
-            SumUpResultCode.SUCCESSFUL -> {
-
+            SumUpResultCode.SUCCESSFUL, SumUpResultCode.ERROR_ALREADY_LOGGED_IN -> {
                 updateLoginInfo()
-
-                _paymentStatus.update { SumUpState.Started("sumup login success") }
-                nextAction(context)
-            }
-
-            SumUpResultCode.ERROR_ALREADY_LOGGED_IN -> {
-                nextAction(context)
+                if (sumUpPaymentState.targetAction == SumUpAction.LoginToken ||
+                    sumUpPaymentState.targetAction == SumUpAction.LoginUserPassword
+                ) {
+                    _paymentStatus.value = SumUpState.Ready
+                } else {
+                    nextAction(context)
+                }
             }
 
             SumUpResultCode.ERROR_INVALID_TOKEN -> {
@@ -671,8 +708,11 @@ class SumUp @Inject constructor(
             return
         }
 
-        // wake up pin device
-        SumUpAPI.prepareForCheckout()
+        // The connection can drop between registration and launch.
+        if (sumUpPaymentState.beforeCheckoutLaunch != null && !SumUpAPI.isCardReaderConnected()) {
+            _paymentStatus.value = SumUpState.Error(context.getString(R.string.ec_reader_disconnected))
+            return
+        }
 
         val sumUpPaymentBuilder = SumUpPayment.builder()
             // minimum 1.00
@@ -769,13 +809,17 @@ class SumUp @Inject constructor(
         cardReaderLauncher!!.launch(null)
     }
 
-    private fun cardReaderResult(context: Activity, resultCode: Int, extras: Bundle?) {
+    private fun cardReaderResult(context: Activity) {
         refreshReaderInfo()
-        if (!checkResultCode("card reader", resultCode)) {
-            return
+        // A late settings result must never advance a different checkout.
+        if (sumUpPaymentState.targetAction != SumUpAction.CardReader &&
+            sumUpPaymentState.targetAction != SumUpAction.OldSettings
+        ) return
+        _paymentStatus.value = if (_readerInfo.value.connected) {
+            SumUpState.Ready
+        } else {
+            SumUpState.Failed(context.getString(R.string.ec_reader_disconnected))
         }
-
-        nextActionIfOk(context, extras)
     }
 
     private fun updateLoginInfo(): String {

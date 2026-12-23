@@ -259,11 +259,11 @@ data class SaleStatus(
         statusSerial += 1u
     }
 
-    fun afterCardPaymentCancelled(orderUuid: UUID): SaleStatus {
+    fun withNewCardPaymentId(orderUuid: UUID): SaleStatus {
         val sale = checkedSale ?: return this
         if (sale.paymentMethod != PaymentMethod.sumup || sale.uuid != orderUuid) return this
 
-        // Cancelled pending orders keep their UUID in the backend and at SumUp.
+        // Previous attempts keep their UUID in the backend and at SumUp.
         return copy(checkedSale = sale.copy(uuid = UUID.randomUUID()))
     }
 
