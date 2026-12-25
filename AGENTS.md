@@ -14,7 +14,7 @@
 - `make format` / `make check-format` — format with Ruff or verify formatting.
 - `make dev` / `make dev-backend` / `make dev-web` — start the combined dev loop or only the backend/web half through `tools/dev.py`.
 - `make verify-backend` — repo-standard backend validation (`make test` + `make lint`).
-- `make verify-web-administration` / `make verify-web-customerportal` — lint, test, and build the relevant Nx app.
+- `make verify-web-administration` / `make verify-web-customerportal` — lint, test, and build the relevant Nx app. Use Node.js 24 and run `npm ci` in `web/` first.
 - `make verify-android` — build, unit-test, and lint the Android app.
 - `python3 -m stustapay -c etc/config.yaml terminalserver-api` — example service entrypoint; adjust command for `customerportal-api` or `administration-api`.
 - `make generate-openapi` — regenerate `api/*.json` from the configured services.

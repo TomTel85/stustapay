@@ -99,7 +99,7 @@
       "executor": "nx:run-commands",
       "options": {
         "commands": [
-          "npx i18next 'src/**/*.{ts,tsx,html}' -o 'src/assets/locales/$LOCALE/$NAMESPACE.json'"
+          "npx i18next-cli extract"
         ],
         "parallel": false,
         "cwd": "apps/administration"

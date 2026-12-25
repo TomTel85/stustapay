@@ -1,4 +1,5 @@
 import { selectCashRegisterById, useListCashRegistersAdminQuery } from "@/api";
+import { api } from "@/api/generated/api";
 import { withPrivilegeGuard } from "@/app/layout";
 import { CashRegistersRoutes } from "@/app/routes";
 import { UserSelect } from "@/components/features";
@@ -21,8 +22,6 @@ const AssignRegisterSchema = z.object({
 type FormValues = z.infer<typeof AssignRegisterSchema>;
 
 // Create the API endpoint for assigning a register
-import { api } from "@/api/generated/api";
-
 const enhancedApi = api.injectEndpoints({
   endpoints: (build) => ({
     assignRegister: build.mutation<any, { nodeId: number; assignRegisterPayload: { cashier_id: number; cash_register_id: number } }>({

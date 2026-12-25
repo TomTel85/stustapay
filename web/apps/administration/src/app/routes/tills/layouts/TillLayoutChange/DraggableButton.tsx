@@ -80,7 +80,9 @@ export const DraggableButton: React.FC<DraggableButtonProps> = ({ button, moveBu
   });
 
   const opacity = isDragging ? 0 : 1;
-  drag(drop(ref));
+  React.useLayoutEffect(() => {
+    drag(drop(ref));
+  }, [drag, drop]);
   return (
     <ListItem ref={ref} data-handler-id={handlerId} sx={{ opacity: opacity, boxShadow: theme.shadows[1] }}>
       <ListItemText primary={button.name} secondary={formatCurrency(button.price)} />

@@ -3,8 +3,10 @@ name: Deploy to GitHub Pages
 on:
   pull_request:
     branches: [master]
+    paths: ["website/**"]
   push:
     branches: [master]
+    paths: ["website/**"]
 
 jobs:
   website-test-deploy:
@@ -12,9 +14,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v3
+      - uses: actions/setup-node@v6
         with:
-          node-version: 18
+          node-version: 24
           cache: npm
           cache-dependency-path: website/package-lock.json
       - name: Install dependencies
@@ -29,9 +31,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v3
+      - uses: actions/setup-node@v6
         with:
-          node-version: 18
+          node-version: 24
           cache: npm
           cache-dependency-path: website/package-lock.json
       - uses: webfactory/ssh-agent@v0.5.0

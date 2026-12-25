@@ -1,4 +1,5 @@
 import { selectCashRegisterById, useListCashRegistersAdminQuery } from "@/api";
+import { api } from "@/api/generated/api";
 import { withPrivilegeGuard } from "@/app/layout";
 import { CashRegistersRoutes } from "@/app/routes";
 import { useCurrentNode } from "@/hooks";
@@ -20,8 +21,6 @@ const ModifyBalanceSchema = z.object({
 type FormValues = z.infer<typeof ModifyBalanceSchema>;
 
 // Create the API endpoint for modifying register balance
-import { api } from "@/api/generated/api";
-
 const enhancedApi = api.injectEndpoints({
   endpoints: (build) => ({
     modifyRegisterBalance: build.mutation<any, { nodeId: number; modifyRegisterBalancePayload: { cashier_id: number; amount: number } }>({

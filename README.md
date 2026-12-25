@@ -110,9 +110,28 @@ Configuration of products, cash desks, accounts, ...
   - Or, directly in `web/`:
     - `cd web && npm run start`
 
+## Dependency checks
+
+[Dependency audits](.github/workflows/security.yaml) run weekly and on pull requests that change
+dependency files. The workflow checks the Python environment, the web lockfile and the Android
+release dependencies. Scheduled runs also check Tap to Pay when both SumUp repository secrets
+are available. [Dependabot](.github/dependabot.yml) proposes updates weekly.
+
+The Python check excludes [CVE-2026-137940](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9).
+The banner validator uses no Pillow ImageMath operations. Remove the exception when a patched
+version is available or before introducing ImageMath.
+
 ## Deployment
 
-The guarded local production deployment tooling lives under [`tools/deploy/`](tools/deploy) and is configured via [`deploy/README.md`](deploy/README.md). Use `dry-run` to validate the pushed commit and production prerequisites, then `deploy` to update the backend checkout, migrate the database, restart services, and publish both frontends.
+The [deployment tools](tools/deploy/) use the [local deployment configuration](deploy/README.md).
+Use Node.js 24 for the frontend builds. Run `dry-run` to validate the pushed commit and production
+prerequisites, then `deploy` to update the backend checkout, migrate the database, restart services,
+and publish both frontends.
+
+Revision `0000080` marks ticket vouchers with a current or previous wristband assignment as redeemed.
+Before rollout, check the database backup and review outstanding payout runs. Open runs with
+insufficient funds or missing wristbands can no longer be exported or completed. Reconcile any
+files already submitted to the bank before revoking or replacing a run.
 
 ## License
 
