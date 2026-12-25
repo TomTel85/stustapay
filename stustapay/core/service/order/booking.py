@@ -153,6 +153,27 @@ async def book_order(
             ],
         )
     await book_prepared_bookings(conn=conn, order_id=order_id, bookings=bookings)
+    if order_type == OrderType.sale and payment_method == PaymentMethod.tag and customer_account_id is not None:
+        # The order trigger queued one push per device before the ledger entries.
+        # Compare the final balance, including any deposit returns, with the balance
+        # before this sale. Offline imports pass through the same booking path.
+        debit_cents = 0
+        for pair, amount in bookings.items():
+            if pair.source_account_id == customer_account_id:
+                debit_cents += cents(amount)
+            if pair.target_account_id == customer_account_id:
+                debit_cents -= cents(amount)
+        await conn.execute(
+            "update customer_push_outbox q set crossed_threshold_cents = d.low_balance_cents "
+            "from customer_push_device d, account a "
+            "where q.order_id = $1 and q.session_id = d.session_id and a.id = $2 "
+            "and a.balance * 100 < d.low_balance_cents "
+            "and a.balance * 100 + $3::bigint >= d.low_balance_cents",
+            order_id,
+            customer_account_id,
+            debit_cents,
+        )
+
     return OrderInfo(id=order_id, uuid=uuid, booked_at=booked_at)
 
 

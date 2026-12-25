@@ -9,6 +9,11 @@ from stustapay.customer_portal.routers.notifications import DeviceRegistration
 
 def test_expo_token_validation():
     assert DeviceRegistration(push_token="ExpoPushToken[abc-123_]", enabled=True).enabled
+    for invalid in (0, -1, 0.5, True, 2**31):
+        with pytest.raises(ValidationError):
+            DeviceRegistration.model_validate(
+                {"push_token": "ExpoPushToken[abc-123_]", "enabled": True, "low_balance_cents": invalid}
+            )
     for token in (
         "",
         "https://example.org",
@@ -34,6 +39,7 @@ async def test_delivery_receipt_and_unregistered_device():
                 "attempts": 0,
                 "receipt_id": None,
                 "expired": False,
+                "low_balance": False,
                 "push_token": "ExpoPushToken[test]",
                 "portal_url": "https://example.org",
                 "uuid": uuid4(),
@@ -94,6 +100,11 @@ async def test_delivery_receipt_and_unregistered_device():
     }
     assert str(db.row["uuid"]) not in str(http.calls[0][1])
     assert db.commands[-1][1][-1] == "receipt"
+    db.row["low_balance"] = True
+    assert await deliver_one(db, client)
+    warning = http.calls[-1][1]
+    assert warning["body"] == "Dein Guthaben ist niedrig."
+    assert warning["data"] == {**http.calls[0][1]["data"], "low_balance": True}
     db.row["receipt_id"] = "receipt"
     http.result = {"receipt": {"status": "error", "details": {"error": "DeviceNotRegistered"}}}
     assert await deliver_one(db, client)

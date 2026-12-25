@@ -62,6 +62,7 @@ class CustomerPortalApiConfig(BaseModel):
     currency_identifier: str
     sumup_topup_enabled: bool
     group_topup_enabled: bool
+    low_balance_alerts_supported: bool = True
     sumup_topup_payment_methods: list[str] = Field(default_factory=list)
     google_pay_merchant_id: str | None = None
     google_pay_merchant_name: str | None = None
@@ -372,6 +373,7 @@ class CustomerService(Service[Config]):
         token: str,
         push_token: str,
         enabled: bool,
+        low_balance_cents: int | None = None,
         customer_portal_base_url: str,
     ) -> None:
         metadata = self.auth_service.decode_customer_jwt_payload(token)
@@ -384,12 +386,14 @@ class CustomerService(Service[Config]):
             enabled,
         )
         await conn.execute(
-            "insert into customer_push_device (session_id, push_token, portal_url, enabled) values ($1, $2, $3, $4) "
-            "on conflict (session_id) do update set push_token = $2, portal_url = $3, enabled = $4",
+            "insert into customer_push_device (session_id, push_token, portal_url, enabled, low_balance_cents) "
+            "values ($1, $2, $3, $4, $5) on conflict (session_id) do update set "
+            "push_token = $2, portal_url = $3, enabled = $4, low_balance_cents = $5",
             metadata.session_id,
             push_token,
             customer_portal_base_url,
             enabled,
+            low_balance_cents,
         )
 
     @with_db_transaction

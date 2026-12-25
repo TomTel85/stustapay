@@ -1,8 +1,9 @@
 # pylint: disable=attribute-defined-outside-init,unexpected-keyword-arg,missing-kwoa,redefined-outer-name,protected-access
 import uuid
 from dataclasses import dataclass
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, MagicMock, Mock
 
+import asyncpg
 import pytest
 from sftkit.database import Connection
 from sftkit.error import AccessDenied, InvalidArgument
@@ -34,12 +35,14 @@ from stustapay.core.service.cashier import (
     CloseOut,
     InvalidCloseOutException,
 )
+from stustapay.core.service.customer.customer import CustomerService
 from stustapay.core.service.order import NotEnoughVouchersException, OrderService
 from stustapay.core.service.order.order import BookedButton, InvalidSaleException
 from stustapay.core.service.product import ProductService
 from stustapay.core.service.till.common import fetch_till
 from stustapay.core.service.till.till import TillService
 from stustapay.core.service.user import UserService, associate_user_to_role
+from stustapay.customer_portal.push import deliver_one
 from stustapay.tests.sumup_mock import MockSumUpApi
 
 from ...core.service.terminal import TerminalService
@@ -863,3 +866,70 @@ async def test_sale_rejects_reserved_balance_before_booking(
         token=event_admin_token, node_id=event_node.id, payout_run_id=run.id
     )
     assert (await order_service.check_sale(token=terminal_token, new_sale=sale)).new_balance < START_BALANCE
+
+
+async def test_low_balance_push_per_device(
+    setup_test_db_pool: asyncpg.Pool,
+    db_connection: Connection,
+    customer_service: CustomerService,
+    order_service: OrderService,
+    customer: Customer,
+    event_node: Node,
+    terminal_token: str,
+    sale_products: SaleProducts,
+    cashier: Cashier,
+    login_supervised_user: LoginSupervisedUser,
+):
+    await login_supervised_user(user_tag_uid=cashier.user_tag_uid, user_role_id=cashier.cashier_role.id)
+    assert event_node.event is not None
+    for name, threshold in (("first", 9500), ("second", 9000), ("off", None)):
+        auth = await customer_service.login_customer(uid=customer.tag.uid, pin=customer.tag.pin, node_id=event_node.id)
+        await customer_service.register_push_device(
+            token=auth.token,
+            push_token=f"ExpoPushToken[{name}]",
+            enabled=True,
+            low_balance_cents=threshold,
+            customer_portal_base_url=event_node.event.customer_portal_url,
+        )
+
+    async def buy(expected: list[int]) -> int:
+        sale = await order_service.book_sale(
+            token=terminal_token,
+            new_sale=NewSale(
+                uuid=uuid.uuid4(),
+                buttons=[Button(till_button_id=sale_products.beer_button.id, quantity=1)],
+                customer_tag_uid=customer.tag.uid,
+                payment_method=PaymentMethod.tag,
+            ),
+        )
+        rows = await db_connection.fetch(
+            "select crossed_threshold_cents from customer_push_outbox where order_id = $1", sale.id
+        )
+        assert len(rows) == 3
+        assert [row[0] for row in rows if row[0] is not None] == expected
+        return sale.id
+
+    async def send_crossing(order_id: int) -> dict:
+        # Select this sale before any other test's pending pushes.
+        await db_connection.execute(
+            "update customer_push_outbox set next_attempt = '-infinity' "
+            "where order_id = $1 and crossed_threshold_cents is not null",
+            order_id,
+        )
+        http = MagicMock()
+        response = http.post.return_value.__aenter__.return_value
+        response.raise_for_status = Mock()
+        response.json = AsyncMock(return_value={"data": {"status": "ok", "id": "receipt"}})
+        assert await deliver_one(setup_test_db_pool, http)
+        payload = http.post.call_args.kwargs["json"]
+        assert payload["to"] == "ExpoPushToken[first]"
+        return payload["data"]
+
+    await buy([])  # 100 -> 95, exactly at the first threshold
+    second = await buy([9500])  # 95 -> 90
+    await order_service.cancel_sale(token=terminal_token, order_id=second)
+    assert "low_balance" not in await send_crossing(second)  # recovered before delivery
+    third = await buy([9500])  # crossing again after recovery
+    assert (await send_crossing(third))["low_balance"] is True
+    await buy([9000])
+    await buy([])  # still below both thresholds

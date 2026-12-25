@@ -1659,6 +1659,11 @@
             "type": "boolean",
             "title": "Group Topup Enabled"
           },
+          "low_balance_alerts_supported": {
+            "type": "boolean",
+            "title": "Low Balance Alerts Supported",
+            "default": true
+          },
           "sumup_topup_payment_methods": {
             "items": {
               "type": "string"
@@ -1810,6 +1815,19 @@
           "enabled": {
             "type": "boolean",
             "title": "Enabled"
+          },
+          "low_balance_cents": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low Balance Cents"
           }
         },
         "type": "object",

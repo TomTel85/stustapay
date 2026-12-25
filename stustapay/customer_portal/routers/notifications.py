@@ -15,6 +15,7 @@ class DeviceRegistration(BaseModel):
         min_length=16, max_length=256, pattern=r"^(ExponentPushToken|ExpoPushToken)\[[A-Za-z0-9_-]+\]$"
     )
     enabled: bool
+    low_balance_cents: int | None = Field(default=None, gt=0, le=2_147_483_647, strict=True)
 
 
 @router.put("/device", status_code=status.HTTP_204_NO_CONTENT)
@@ -25,6 +26,7 @@ async def register_device(
         token=token,
         push_token=payload.push_token,
         enabled=payload.enabled,
+        low_balance_cents=payload.low_balance_cents,
         customer_portal_base_url=get_customer_portal_base_url(request),
     )
 

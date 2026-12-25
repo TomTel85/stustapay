@@ -367,6 +367,7 @@ export type MobileCheckoutPayload = {
 export type DeviceRegistration = {
   push_token: string;
   enabled: boolean;
+  low_balance_cents?: number | null;
 };
 export type NotificationOrder = {
   order_uuid: string;
@@ -492,6 +493,7 @@ export type CustomerPortalApiConfig = {
   currency_identifier: string;
   sumup_topup_enabled: boolean;
   group_topup_enabled: boolean;
+  low_balance_alerts_supported?: boolean;
   sumup_topup_payment_methods?: string[];
   google_pay_merchant_id?: string | null;
   google_pay_merchant_name?: string | null;

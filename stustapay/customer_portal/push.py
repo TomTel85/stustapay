@@ -15,9 +15,13 @@ EXPO_API = "https://exp.host/--/api/v2/push"
 async def deliver_one(pool: asyncpg.Pool, http: aiohttp.ClientSession) -> bool:
     async with pool.acquire() as conn, conn.transaction():
         row = await conn.fetchrow(
-            "select q.order_id, q.session_id, q.attempts, q.receipt_id, q.created_at <= now() - interval '24 hours' as expired, d.push_token, d.portal_url, o.notification_reference "
+            "select q.order_id, q.session_id, q.attempts, q.receipt_id, "
+            "q.created_at <= now() - interval '24 hours' as expired, "
+            "d.push_token, d.portal_url, o.notification_reference, "
+            "q.crossed_threshold_cents = d.low_balance_cents and a.balance * 100 < d.low_balance_cents as low_balance "
             "from customer_push_outbox q join customer_push_device d on d.session_id = q.session_id "
-            "join ordr o on o.id = q.order_id where q.next_attempt <= now() and d.enabled "
+            "join ordr o on o.id = q.order_id join account a on a.id = o.customer_account_id "
+            "where q.next_attempt <= now() and d.enabled "
             "order by q.next_attempt for update of q, d skip locked limit 1"
         )
         if row is None:
@@ -40,8 +44,12 @@ async def deliver_one(pool: asyncpg.Pool, http: aiohttp.ClientSession) -> bool:
             else {
                 "to": row["push_token"],
                 "title": "teamfestlichPay",
-                "body": "Eine Buchung wurde erfasst.",
-                "data": {"notification_id": str(row["notification_reference"]), "portal_url": row["portal_url"]},
+                "body": "Dein Guthaben ist niedrig." if row["low_balance"] else "Eine Buchung wurde erfasst.",
+                "data": {
+                    "notification_id": str(row["notification_reference"]),
+                    "portal_url": row["portal_url"],
+                    **({"low_balance": True} if row["low_balance"] else {}),
+                },
             }
         )
         try:
