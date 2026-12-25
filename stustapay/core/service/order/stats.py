@@ -9,7 +9,8 @@ from sftkit.database import Connection
 from sftkit.error import InvalidArgument
 from sftkit.service import Service, with_db_transaction
 
-from stustapay.bon.report_time import ReportDayMode, selected_date_ranges
+from stustapay.bon import report_time
+from stustapay.bon.report_time import ReportDayMode
 from stustapay.core.config import Config
 from stustapay.core.schema.product import Product
 from stustapay.core.schema.tree import Node, PublicEventSettings
@@ -178,7 +179,9 @@ class RevenuePrediction(BaseModel):
     expected_visitors_per_day: Optional[int]  # Configured expected visitors (from event settings)
     actual_visitors_today: int  # Count of unique guests with orders today
     historical_revenue_per_visitor: Optional[float]  # Average revenue per visitor from historical data
-    visitor_based_prediction: Optional[float]  # Alternative prediction: expected_visitors * historical_revenue_per_visitor
+    visitor_based_prediction: Optional[
+        float
+    ]  # Alternative prediction: expected_visitors * historical_revenue_per_visitor
 
 
 USER_DEFINED_REVENUE_SCOPE_SQL = (
@@ -205,7 +208,7 @@ def get_selected_date_ranges(
                 except ValueError as exc:
                     raise InvalidArgument(f"Invalid selected date: {date_text}") from exc
 
-    ranges = selected_date_ranges(
+    ranges = report_time.selected_date_ranges(
         dates,
         day_mode=ReportDayMode.EVENT_DAY if daily_end_time is not None else ReportDayMode.CALENDAR_DAY,
         daily_end_time=daily_end_time,
@@ -927,15 +930,18 @@ class OrderStatsService(Service[Config]):
         event = await fetch_event_for_node(conn=conn, node=scope_node)
         from_time, to_time = get_event_time_bounds(query, event)
         selected_date_ranges = get_selected_date_ranges(query, event.daily_end_time)
-        hourly_product_stats, product_overall_stats, hourly_deposit_stats, deposit_overall_stats = (
-            await get_product_breakdown_stats(
-                conn=conn,
-                node=scope_node,
-                query=query,
-                from_time=from_time,
-                to_time=to_time,
-                selected_date_ranges=selected_date_ranges,
-            )
+        (
+            hourly_product_stats,
+            product_overall_stats,
+            hourly_deposit_stats,
+            deposit_overall_stats,
+        ) = await get_product_breakdown_stats(
+            conn=conn,
+            node=scope_node,
+            query=query,
+            from_time=from_time,
+            to_time=to_time,
+            selected_date_ranges=selected_date_ranges,
         )
         hourly_stats = Timeseries(
             from_time=from_time,
@@ -1077,13 +1083,13 @@ class OrderStatsService(Service[Config]):
                 "             FROM payout p "
                 "             JOIN account a ON p.customer_account_id = a.id "
                 "             WHERE a.node_id = ANY($5) AND p.payout_run_id IS NOT NULL), 0) + "
-                "   COALESCE((SELECT SUM(CASE WHEN c.donate_all THEN c.balance ELSE LEAST(c.balance, c.donation) END) "
+                "   COALESCE((SELECT SUM(c.donation_amount) "
                 "             FROM customers_without_payout_run c "
-                "             WHERE c.node_id = ANY($5) AND c.payout_export = true), 0) "
+                "             WHERE c.node_id = ANY($5)), 0) "
                 "       AS online_donation, "
-                "   COALESCE((SELECT SUM(c.balance) "
+                "   COALESCE((SELECT SUM(c.payout_amount) "
                 "             FROM customers_without_payout_run c "
-                "             WHERE c.node_id = ANY($5) AND c.payout_export = true), 0) "
+                "             WHERE c.node_id = ANY($5)), 0) "
                 "       AS online_for_payout",
                 from_time,
                 to_time,

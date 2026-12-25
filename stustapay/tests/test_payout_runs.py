@@ -1,4 +1,5 @@
 # pylint: disable=attribute-defined-outside-init,unexpected-keyword-arg,missing-kwoa,disable=protected-access,redefined-outer-name
+import asyncio
 import copy
 import csv
 import datetime
@@ -7,6 +8,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from io import StringIO
 
+import asyncpg
 import pytest
 from sftkit.database import Connection
 from sftkit.error import AccessDenied, InvalidArgument, NotFound
@@ -611,6 +613,7 @@ async def test_max_num_payouts(
 
 
 async def test_revoke_payout(
+    db_connection: Connection,
     event_node: Node,
     customers: list[CustomerTestInfo],
     event_admin_token: str,
@@ -623,11 +626,17 @@ async def test_revoke_payout(
         node_id=event_node.id,
         new_payout_run=NewPayoutRun(max_num_payouts=15, max_payout_sum=15000),
     )
-    await customer_service.payout.revoke_payout_run(
-        token=event_admin_token,
-        node_id=event_node.id,
-        payout_run_id=payout_run.id,
-    )
+    params = dict(token=event_admin_token, node_id=event_node.id, payout_run_id=payout_run.id)
+    await customer_service.payout.get_payout_run_sepa_xml(**params, execution_date=datetime.date.today())
+    with pytest.raises(asyncpg.CheckViolationError, match="reserved"):
+        await db_connection.execute("update account set balance = 0 where id = $1", customers[1].id)
+    with pytest.raises(asyncpg.CheckViolationError, match="reserved"):
+        await db_connection.execute("update account set user_tag_id = null where id = $1", customers[1].id)
+    await customer_service.payout.revoke_payout_run(**params)
+    with pytest.raises(NotFound):
+        await customer_service.payout.get_payout_run_csv(**params)
+    with pytest.raises(NotFound):
+        await customer_service.payout.get_previous_payout_run_sepa_xml(**params)
     payouts = await customer_service.payout.get_payout_run_payouts(
         token=event_admin_token, node_id=event_node.id, payout_run_id=payout_run.id
     )
@@ -1108,5 +1117,50 @@ async def test_payout_run_excludes_disallowed_iban_but_keeps_donations(
         new_payout_run=NewPayoutRun(max_num_payouts=10, max_payout_sum=10000),
     )
     account_ids = await db_connection.fetch("select customer_account_id from payout where payout_run_id = $1", run.id)
+    remaining = await customer_service.payout.get_pending_payout_detail(token=event_admin_token, node_id=event_node.id)
+    assert remaining.n_payouts == 0
     assert disallowed not in {row["customer_account_id"] for row in account_ids}
     assert donation in {row["customer_account_id"] for row in account_ids}
+
+
+async def test_underfunded_legacy_run_cannot_be_exported(
+    db_connection, customers, event_node, event_admin_token, customer_service
+):
+    service = customer_service.payout
+    run = await service.create_payout_run(
+        token=event_admin_token,
+        node_id=event_node.id,
+        new_payout_run=NewPayoutRun(max_num_payouts=10, max_payout_sum=10000),
+    )
+    params = dict(token=event_admin_token, node_id=event_node.id, payout_run_id=run.id)
+    await service.get_payout_run_sepa_xml(**params, execution_date=datetime.date.today())
+    # Model a historic reservation exceeding the balance without disabling the account trigger.
+    await db_connection.execute(
+        "update payout set amount = amount + 1 where payout_run_id = $1 and customer_account_id = $2",
+        run.id,
+        customers[1].id,
+    )
+    with pytest.raises(InvalidArgument, match="insufficient funds"):
+        await service.get_payout_run_csv(**params)
+    with pytest.raises(InvalidArgument, match="insufficient funds"):
+        await service.get_previous_payout_run_sepa_xml(**params)
+    with pytest.raises(InvalidArgument, match="insufficient funds"):
+        await service.get_payout_run_sepa_xml(**params, execution_date=datetime.date.today())
+
+
+async def test_concurrent_runs_reserve_each_account_once(
+    db_connection, customers, event_node, event_admin_token, customer_service
+):
+    async def schedule():
+        return await customer_service.payout.create_payout_run(
+            token=event_admin_token,
+            node_id=event_node.id,
+            new_payout_run=NewPayoutRun(max_num_payouts=4, max_payout_sum=10000),
+        )
+
+    runs = await asyncio.gather(schedule(), schedule())
+    accounts = await db_connection.fetch(
+        "select customer_account_id from payout where payout_run_id = any($1)", [run.id for run in runs]
+    )
+    assert len(accounts) == 8
+    assert {row["customer_account_id"] for row in accounts} == {customer.id for customer in customers[1:9]}

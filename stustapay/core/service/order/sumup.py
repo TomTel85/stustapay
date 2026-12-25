@@ -30,6 +30,7 @@ from stustapay.core.service.auth import AuthService
 from stustapay.core.service.common.decorators import requires_customer
 from stustapay.core.service.customer.common import fetch_shared_topup_link
 from stustapay.core.service.order.pending_order import (
+    check_topup_capacity,
     claim_pending_orders,
     fetch_order_by_uuid_for_update,
     fetch_pending_online_topup_for_customer,
@@ -175,8 +176,12 @@ class SumupService(Service[Config]):
         self, *, conn: Connection, pending_order: PendingOrder
     ) -> SumUpCheckoutStatus:
         self.logger.info(f"Booking paid SumUp online topup for order {pending_order.uuid}")
+        if pending_order.status == PendingOrderStatus.cancelled:
+            # A late confirmation must stay eligible for retries even if the balance is currently full.
+            await conn.execute("update pending_sumup_order set status = 'pending' where uuid = $1", pending_order.uuid)
         try:
-            await self._book_paid_pending_order(conn=conn, pending_order=pending_order)
+            async with conn.transaction():
+                await self._book_paid_pending_order(conn=conn, pending_order=pending_order)
         except asyncpg.exceptions.SerializationError:
             raise
         except Exception:
@@ -217,6 +222,7 @@ class SumupService(Service[Config]):
     async def _process_topup(
         self, conn: Connection, node: Node, till: Till, pending_order: PendingOrder, topup: CompletedTopUp
     ) -> CompletedTopUp:
+        await check_topup_capacity(conn, topup.customer_account_id, topup.amount, settling=True)
         await make_topup_bookings(
             conn=conn,
             current_till=till,
@@ -552,22 +558,15 @@ class SumupService(Service[Config]):
         if amount <= 0:
             raise InvalidArgument("Must top up more than 0€")
 
-        # Get the appropriate balance limit based on VIP status
-        max_limit = (
-            event_settings.vip_max_account_balance if current_customer.is_vip else event_settings.max_account_balance
-        )
         old_balance = current_customer.balance
         new_balance = current_customer.balance + amount
         if amount != int(amount):
             raise InvalidArgument("Cent amounts are not allowed")
-        if new_balance > max_limit:
-            raise InvalidArgument(f"Resulting balance would be more than {max_limit}€")
-
-        # Serialize online topup creation per customer to avoid duplicate pending orders.
-        await conn.fetchval("select id from account where id = $1 for update", current_customer.id)
-
         existing_pending_order = await fetch_pending_online_topup_for_customer(
             conn=conn, customer_account_id=current_customer.id
+        )
+        await check_topup_capacity(
+            conn, current_customer.id, amount, replacing=existing_pending_order.uuid if existing_pending_order else None
         )
         if existing_pending_order is not None:
             existing_pending_order = await fetch_order_by_uuid_for_update(conn=conn, uuid=existing_pending_order.uuid)
@@ -588,7 +587,11 @@ class SumupService(Service[Config]):
                 else None
             )
 
-            if existing_checkout is not None and existing_resolved is not None:
+            if existing_resolved is None or (
+                existing_checkout is None and not self._has_pending_order_timed_out(existing_pending_order)
+            ):
+                raise InvalidArgument("Previous checkout is still being confirmed")
+            if existing_checkout is not None:
                 if existing_checkout.status == SumUpCheckoutStatus.PENDING:
                     same_amount = (
                         existing_checkout.amount == amount
@@ -685,7 +688,6 @@ class SumupService(Service[Config]):
         if amount != int(amount):
             raise InvalidArgument("Cent amounts are not allowed")
 
-        await conn.fetchval("select id from account where id = $1 for update", link["customer_account_id"])
         pending_checkout_count = await conn.fetchval(
             "select count(*) "
             "from shared_topup_order sto "
@@ -702,10 +704,7 @@ class SumupService(Service[Config]):
             "select c.* from customer c where c.id = $1",
             link["customer_account_id"],
         )
-        max_limit = event_settings.vip_max_account_balance if customer.is_vip else event_settings.max_account_balance
-        new_balance = customer.balance + amount
-        if new_balance > max_limit:
-            raise InvalidArgument(f"Resulting balance would be more than {max_limit}€")
+        await check_topup_capacity(conn, customer.id, amount)
 
         order_uuid = uuid.uuid4()
         create_checkout = SumUpCreateCheckout(
@@ -807,17 +806,7 @@ class SumupService(Service[Config]):
                 await self._mark_pending_order_cancelled(conn=conn, order_uuid=order_uuid)
             return SumUpCheckoutStatus.FAILED
         if sumup_checkout.status == SumUpCheckoutStatus.PAID:
-            try:
-                await self._book_paid_pending_order(conn=conn, pending_order=pending_order)
-            except asyncpg.exceptions.SerializationError:
-                raise
-            except Exception:
-                self.logger.exception("Failed to book paid shared topup order %s", order_uuid)
-                return SumUpCheckoutStatus.PENDING
-            local_status = await conn.fetchval("SELECT status FROM pending_sumup_order WHERE uuid = $1", order_uuid)
-            if local_status == PendingOrderStatus.booked.value:
-                return SumUpCheckoutStatus.PAID
-            return SumUpCheckoutStatus.PENDING
+            return await self._book_paid_online_topup_for_checkout(conn=conn, pending_order=pending_order)
         if sumup_checkout.status == SumUpCheckoutStatus.FAILED:
             await conn.execute(
                 "UPDATE pending_sumup_order SET status = $1 WHERE uuid = $2",

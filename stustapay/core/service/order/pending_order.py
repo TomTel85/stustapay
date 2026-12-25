@@ -33,6 +33,7 @@ from stustapay.core.service.order.booking import (
     NewLineItem,
     OrderInfo,
     book_order,
+    cents,
 )
 from stustapay.core.service.product import fetch_top_up_product
 from stustapay.core.service.till.common import get_cash_register_account_id
@@ -44,6 +45,33 @@ async def fetch_pending_order(conn: Connection, uuid: UUID) -> PendingOrder:
     return await conn.fetch_one(
         PendingOrder, "select * from pending_sumup_order where uuid = $1 and status = 'pending'", uuid
     )
+
+
+async def check_topup_capacity(
+    conn: Connection, account_id: int, amount: float, *, replacing: UUID | None = None, settling: bool = False
+) -> None:
+    # New checkouts reserve capacity until resolved. A paid checkout only needs room for its own credit.
+    row = await conn.fetchrow(
+        "select a.balance, case when t.is_vip then e.vip_max_account_balance else e.max_account_balance end as cap "
+        "from account a join node n on n.id=a.node_id join node en on en.id=n.event_node_id "
+        "join event e on e.id=en.event_id join user_tag t on t.id=a.user_tag_id "
+        "where a.id=$1 for update of a",
+        account_id,
+    )
+    if row is None:
+        raise InvalidArgument("Top-up account has no active wristband")
+    reserved = 0
+    if not settling:
+        reserved = await conn.fetchval(
+            "select coalesce(sum(((order_content #>> '{}')::json ->> 'amount')::numeric), 0) "
+            "from pending_sumup_order where status='pending' and order_type='topup' "
+            "and (order_content #>> '{}')::json ->> 'customer_account_id' = $1 "
+            "and uuid is distinct from $2",
+            str(account_id),
+            replacing,
+        )
+    if cents(row["balance"]) + cents(reserved) + cents(amount) > cents(row["cap"]):
+        raise InvalidArgument(f"Resulting balance would be more than {row['cap']}€ including pending payments")
 
 
 async def fetch_pending_online_topup_for_customer(conn: Connection, customer_account_id: int) -> PendingOrder | None:
@@ -182,6 +210,14 @@ async def make_sale_bookings(
     sale_exit_acc = await get_system_account_for_node(conn=conn, node=node, account_type=AccountType.sale_exit)
 
     bookings: dict[BookingIdentifier, float] = defaultdict(lambda: 0.0)
+    if sale.payment_method == PaymentMethod.cash:
+        if current_till.active_cash_register_id is None:
+            raise InvalidArgument("Cash payments require a cash register")
+        active_cash_register_account_id = await get_cash_register_account_id(
+            conn=conn, node=node, cash_register_id=current_till.active_cash_register_id
+        )
+        bookings[BookingIdentifier(cash_entry_acc.id, active_cash_register_account_id)] = sale.total_price
+
     for line_item in sale.line_items:
         product = line_item.product
 
@@ -192,16 +228,6 @@ async def make_sale_bookings(
             source_acc_id = get_source_account(OrderType.sale, sale.customer_account_id)
             target_acc_id = get_target_account(OrderType.sale, product, sale_exit_acc.id)
         elif sale.payment_method == PaymentMethod.cash:
-            if current_till.active_cash_register_id is None:
-                raise InvalidArgument("Cash payments require a cash register")
-            active_cash_register_account_id = await get_cash_register_account_id(
-                conn=conn, node=node, cash_register_id=current_till.active_cash_register_id
-            )
-            bookings[
-                BookingIdentifier(
-                    source_account_id=cash_entry_acc.id, target_account_id=active_cash_register_account_id
-                )
-            ] += float(line_item.total_price)
             source_acc_id = get_source_account(OrderType.sale, cash_topup_acc.id)
             target_acc_id = get_target_account(OrderType.sale, product, sale_exit_acc.id)
         elif sale.payment_method == PaymentMethod.sumup:
@@ -298,8 +324,8 @@ async def make_ticket_sale_bookings(
             )
 
         customer_account_id: int
+        await ensure_private_account_creation_allowed(conn=conn, user_tag_id=user_tag_id)
         if scanned_ticket.account is None:
-            await ensure_private_account_creation_allowed(conn=conn, user_tag_id=user_tag_id)
             customer_account_id = await conn.fetchval(
                 "insert into account (node_id, user_tag_id, type) values ($1, $2, 'private') returning id",
                 node.event_node_id,
@@ -307,7 +333,23 @@ async def make_ticket_sale_bookings(
             )
 
         else:
+            voucher = scanned_ticket.ticket_voucher
+            if voucher is None:
+                raise InvalidArgument("Missing ticket voucher")
             customer_account_id = scanned_ticket.account.id
+            claimed = await conn.fetchval(
+                "update ticket_voucher set redeemed_at = now() where id=$1 and customer_account_id=$2 "
+                "and node_id=$3 and redeemed_at is null returning id",
+                voucher.id,
+                customer_account_id,
+                node.event_node_id,
+            )
+            if claimed is None or not await conn.fetchval(
+                "update account set user_tag_id=$1 where id=$2 and user_tag_id is null returning id",
+                user_tag_id,
+                customer_account_id,
+            ):
+                raise InvalidArgument("Ticket voucher already redeemed")
 
         customers.append(
             CustomerRegistration(

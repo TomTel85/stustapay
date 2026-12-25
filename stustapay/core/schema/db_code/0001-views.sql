@@ -123,10 +123,17 @@ create or replace view customer as
 
 create or replace view customers_without_payout_run as
     select
-        c.*
+        c.*,
+        case when c.donate_all then 0 else greatest(0, c.balance - coalesce(c.donation, 0)) end as payout_amount,
+        case when c.donate_all then c.balance else least(c.balance, coalesce(c.donation, 0)) end as donation_amount
     from customer c
+    join node n on n.id = c.node_id
+    join event e on e.id = n.event_id
     where
-        c.has_entered_info
+        c.user_tag_uid is not null
+        and (c.donate_all or c.donation >= c.balance
+             or upper(left(replace(c.iban, ' ', ''), 2)) = any(e.sepa_allowed_country_codes))
+        and c.has_entered_info
         and c.payout_export != false
         and round(c.balance, 2) > 0
         and not exists(

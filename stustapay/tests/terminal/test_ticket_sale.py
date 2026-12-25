@@ -1,6 +1,7 @@
 # pylint: disable=attribute-defined-outside-init,unexpected-keyword-arg,missing-kwoa,redefined-outer-name
 import uuid
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 import pytest
 from sftkit.error import InvalidArgument
@@ -31,6 +32,8 @@ from stustapay.tests.terminal.conftest import (
     GetSystemAccountBalance,
     LoginSupervisedUser,
 )
+from stustapay.ticket_shop.pretix import PretixTicketProvider
+from stustapay.ticket_shop.ticket_provider import ExternalTicket
 
 
 @dataclass
@@ -444,3 +447,53 @@ async def test_ticket_flow_with_multiple_tags_invalid_booking(
         + sale_tickets.ticket_u18.price
         + sale_tickets.ticket_u16.price,
     )
+
+
+@pytest.mark.usefixtures("sale_tickets")
+async def test_redeem_pretix_voucher_once(
+    order_service,
+    db_connection,
+    event_node,
+    config,
+    setup_test_db_pool,
+    till_profile,
+    cashier,
+    login_supervised_user,
+    assign_cash_register,
+    terminal_token,
+    create_random_user_tag,
+):
+    await assign_cash_register(cashier=cashier)
+    await login_supervised_user(user_tag_uid=cashier.user_tag_uid, user_role_id=cashier.cashier_role.id)
+    with pytest.raises(InvalidArgument, match="wristband"):
+        await order_service.check_ticket_scan(token=terminal_token, new_ticket_scan=NewTicketScan(customer_tags=[]))
+
+    provider = PretixTicketProvider(config=config, db_pool=setup_test_db_pool)
+    voucher = ExternalTicket(created_at=datetime.now(timezone.utc), ticket_code=str(uuid.uuid4()))
+    await provider.store_external_ticket(db_connection, event_node, voucher)
+    tag = await create_random_user_tag()
+
+    def sale(wristband):
+        scan = UserTagScan(
+            tag_uid=wristband.uid, tag_pin=wristband.pin, voucher_token=voucher.ticket_code, top_up_amount=5
+        )
+        return NewTicketSale(uuid=uuid.uuid4(), customer_tags=[scan], payment_method=PaymentMethod.cash)
+
+    with pytest.raises(TillPermissionException, match="redeem"):
+        await order_service.check_ticket_sale(token=terminal_token, new_ticket_sale=sale(tag))
+    await db_connection.execute("update till_profile set allow_ticket_vouchers=true where id=$1", till_profile.id)
+    completed = await order_service.book_ticket_sale(token=terminal_token, new_ticket_sale=sale(tag))
+    assert completed.total_price == 5
+    assert (
+        await db_connection.fetchval(
+            "select a.balance from account a join ticket_voucher v on v.customer_account_id = a.id "
+            "where v.token=$1 and v.redeemed_at is not null and a.user_tag_id=$2",
+            voucher.ticket_code,
+            tag.id,
+        )
+        == 5
+    )
+    with pytest.raises(InvalidArgument, match="redeemed"):
+        await order_service.check_ticket_sale(
+            token=terminal_token, new_ticket_sale=sale(await create_random_user_tag())
+        )

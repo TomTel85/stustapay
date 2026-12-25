@@ -1,4 +1,5 @@
 # ruff: noqa: F811
+# pylint: disable=unused-import,redefined-outer-name  # pytest discovers sale_products by name
 """Two independently prepared tills importing sales after a shared outage."""
 
 from decimal import Decimal

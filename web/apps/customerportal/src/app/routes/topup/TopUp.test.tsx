@@ -141,12 +141,13 @@ describe("TopUp", () => {
   };
 
   const startTopUp = async () => {
-    renderTopUp();
+    const view = renderTopUp();
 
     fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "20" } });
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
 
     await screen.findByText("Processing payment");
+    return view;
   };
 
   const triggerSumupResponse = async (type: "sent" | "auth-screen" | "error" | "success") => {
@@ -297,6 +298,22 @@ describe("TopUp", () => {
 
     await screen.findByText("The payment could not be completed. The top-up was not added.");
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  test("stops polling when a pending request finishes after unmount", async () => {
+    const view = await startTopUp();
+    jest.useFakeTimers();
+    let finish!: (value: { status: string }) => void;
+    const pending = new Promise<{ status: string }>((resolve) => {
+      finish = resolve;
+    });
+    mockCheckCheckout.mockReturnValue({ unwrap: () => pending });
+    await triggerSumupResponse("success");
+    view.unmount();
+    const calls = mockCheckCheckout.mock.calls.length;
+    await act(async () => finish({ status: "PENDING" }));
+    await advanceTimersByTime(31000);
+    expect(mockCheckCheckout).toHaveBeenCalledTimes(calls);
   });
 
   test("continues polling automatically when the checkout takes longer than expected", async () => {

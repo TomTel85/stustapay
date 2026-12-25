@@ -31,7 +31,9 @@ GLOBAL_SUMUP_CONFIG_KEYS = (
 
 @pytest.fixture(autouse=True)
 async def restore_global_sumup_config(db_connection: Connection):
-    rows = await db_connection.fetch("select key, value from config where key = any($1)", list(GLOBAL_SUMUP_CONFIG_KEYS))
+    rows = await db_connection.fetch(
+        "select key, value from config where key = any($1)", list(GLOBAL_SUMUP_CONFIG_KEYS)
+    )
     original_values = {row["key"]: row["value"] for row in rows}
 
     yield
@@ -64,7 +66,9 @@ async def _set_global_sumup_config(conn: Connection):
         )
 
 
-async def _copy_event_under_parent(conn: Connection, tree_service: TreeService, token: str, template_event_node: Node, parent_id: int) -> Node:
+async def _copy_event_under_parent(
+    conn: Connection, tree_service: TreeService, token: str, template_event_node: Node, parent_id: int
+) -> Node:
     template = await fetch_restricted_event_settings_for_node(conn=conn, node_id=template_event_node.id)
     template_payload = template.model_dump(exclude={"id", "languages", "sumup_oauth_refresh_token"})
     template_payload["customer_portal_url"] = f"http://localhost:4300/{secrets.token_hex(8)}"
@@ -243,7 +247,6 @@ async def test_sumup_auth_code_flow_saves_link_on_non_event_node(
     db_connection: Connection,
     tree_service: TreeService,
     global_admin_token: str,
-    event_node: Node,
     monkeypatch,
 ):
     parent = await tree_service.create_node(
@@ -273,7 +276,8 @@ async def test_sumup_auth_code_flow_saves_link_on_non_event_node(
         return SumUpMerchantProfile(merchant_code="SUMUP-MERCHANT", company_name="Tenant Merchant")
 
     monkeypatch.setattr(
-        "stustapay.core.service.tree.service.fetch_refresh_token_from_auth_code", fake_fetch_refresh_token_from_auth_code
+        "stustapay.core.service.tree.service.fetch_refresh_token_from_auth_code",
+        fake_fetch_refresh_token_from_auth_code,
     )
     monkeypatch.setattr("stustapay.core.service.tree.service.fetch_merchant_profile", fake_fetch_merchant_profile)
 
@@ -288,7 +292,10 @@ async def test_sumup_auth_code_flow_saves_link_on_non_event_node(
     assert status.node_id == parent.id
     assert status.merchant_code == "SUMUP-MERCHANT"
     assert status.merchant_name == "Tenant Merchant"
-    assert await db_connection.fetchval("select merchant_code from node_sumup_link where node_id = $1", parent.id) == "SUMUP-MERCHANT"
+    assert (
+        await db_connection.fetchval("select merchant_code from node_sumup_link where node_id = $1", parent.id)
+        == "SUMUP-MERCHANT"
+    )
 
 
 async def test_get_restricted_event_settings_reports_resolved_node_link(
@@ -302,7 +309,9 @@ async def test_get_restricted_event_settings_reports_resolved_node_link(
         node_id=ROOT_NODE_ID,
         new_node=NewNode(name="Organizer", description=""),
     )
-    scoped_event = await _copy_event_under_parent(db_connection, tree_service, global_admin_token, event_node, parent.id)
+    scoped_event = await _copy_event_under_parent(
+        db_connection, tree_service, global_admin_token, event_node, parent.id
+    )
     await _set_global_sumup_config(db_connection)
     await db_connection.execute(
         "insert into node_sumup_link (node_id, merchant_code, merchant_name, refresh_token) values ($1, $2, $3, $4)",
@@ -401,9 +410,11 @@ async def test_configure_sumup_sandbox_api_key_rejects_live_merchant(
     )
 
     async def fake_fetch_merchant_profile(access_token: str):
+        assert access_token == "live-secret-key"
         return SumUpMerchantProfile(merchant_code="LIVE-MERCHANT", company_name="Live Merchant")
 
     async def fake_fetch_merchant(access_token: str, merchant_code: str):
+        assert access_token == "live-secret-key"
         return SumUpMerchant(merchant_code=merchant_code, sandbox=False)
 
     monkeypatch.setattr("stustapay.core.service.tree.service.fetch_merchant_profile", fake_fetch_merchant_profile)
@@ -591,7 +602,9 @@ async def test_clear_legacy_sumup_settings_removes_event_credentials_and_keeps_p
         node_id=ROOT_NODE_ID,
         new_node=NewNode(name="Organizer", description=""),
     )
-    scoped_event = await _copy_event_under_parent(db_connection, tree_service, global_admin_token, event_node, parent.id)
+    scoped_event = await _copy_event_under_parent(
+        db_connection, tree_service, global_admin_token, event_node, parent.id
+    )
     await _set_global_sumup_config(db_connection)
     await db_connection.execute(
         "insert into node_sumup_link (node_id, merchant_code, merchant_name, refresh_token) values ($1, $2, $3, $4)",

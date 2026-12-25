@@ -142,7 +142,7 @@ class FakeConnection:
         raise AssertionError(f"Unexpected query: {query}")
 
 
-def test_monthly_totals_sum_movements_by_product_and_keep_latest_credit():
+def test_monthly_totals_sum_movements_by_product_and_keep_latest_credit(report_context):
     rows = [
         MonthlyAccountingRow(
             month="07.2026",
@@ -170,9 +170,9 @@ def test_monthly_totals_sum_movements_by_product_and_keep_latest_credit():
             remaining_credit=Decimal("40"),
         ),
     ]
-    totals = AccountingReportContext.model_construct(
-        monthly_rows=rows, includes_event_monthly_accounting=False
-    ).monthly_totals
+    context, _ = report_context
+    context.monthly_rows = rows
+    totals = context.monthly_totals
     assert (totals.deposit_received, totals.deposit_refunded) == (Decimal("30"), Decimal("15"))
     assert [(product.product_id, product.net) for product in totals.deposit_products] == [
         (1, Decimal("10")),
@@ -188,7 +188,8 @@ def test_monthly_totals_sum_movements_by_product_and_keep_latest_credit():
     assert totals.provisional is True
 
 
-async def test_build_accounting_report_context_aggregates_accounting_sections(monkeypatch):
+@pytest.fixture(name="report_context")
+async def _report_context(monkeypatch) -> tuple[AccountingReportContext, FakeConnection]:
     event_node = _make_event_node()
     event = SimpleNamespace(
         start_date=datetime(2025, 8, 1, 6, tzinfo=timezone.utc),
@@ -213,6 +214,11 @@ async def test_build_accounting_report_context_aggregates_accounting_sections(mo
         query=AccountingReportQuery(selected_dates=["2025-08-01"]),
     )
 
+    return context, conn
+
+
+async def test_build_accounting_report_context_aggregates_accounting_sections(monkeypatch, report_context):
+    context, conn = report_context
     assert context.total_revenue == Decimal("51.00")
     assert context.total_cash_topups == Decimal("100.00")
     assert context.total_cash_sales == Decimal("20.00")

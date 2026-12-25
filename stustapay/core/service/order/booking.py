@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Optional
 from uuid import UUID, uuid4
 
@@ -15,6 +16,10 @@ from stustapay.core.service.account import get_system_account_for_node
 from stustapay.core.service.product import fetch_money_difference_product, fetch_money_transfer_product
 from stustapay.core.service.till.common import fetch_virtual_till, get_cash_register_account_id
 from stustapay.core.service.transaction import book_transaction
+
+
+def cents(value: float) -> int:
+    return int((Decimal(str(value)) * 100).to_integral_value())
 
 
 @dataclass(eq=True, frozen=True)

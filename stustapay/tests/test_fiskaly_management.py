@@ -69,7 +69,11 @@ class MockSession:
             offset, limit = int(query.get("offset", 0)), int(query.get("limit", 5000))
             return MockResponse(
                 200,
-                {"data": fixture.orgs[offset : offset + limit], "count": len(fixture.orgs), "_type": "ORGANIZATION_LIST"},
+                {
+                    "data": fixture.orgs[offset : offset + limit],
+                    "count": len(fixture.orgs),
+                    "_type": "ORGANIZATION_LIST",
+                },
             )
         if path.endswith("/enable-env"):
             return MockResponse(200, {"_success": True})
@@ -80,7 +84,8 @@ class MockSession:
                 )
             offset, limit = int(query.get("offset", 0)), int(query.get("limit", 100))
             return MockResponse(
-                200, {"data": fixture.keys[offset : offset + limit], "count": len(fixture.keys), "_type": "API_KEY_LIST"}
+                200,
+                {"data": fixture.keys[offset : offset + limit], "count": len(fixture.keys), "_type": "API_KEY_LIST"},
             )
         if method == "PATCH":
             return MockResponse(200, {"_id": "key-id", **(json or {})})
@@ -127,7 +132,9 @@ async def test_management_operations_and_pagination(provider):
         organizations = await client.list_organizations()
         keys = await client.list_keys("org-1")
         org = await client.get_organization("one")
-        created = await client.create_organization({"name": "customer", "managed_by_organization_id": str(provider.group_id)})
+        created = await client.create_organization(
+            {"name": "customer", "managed_by_organization_id": str(provider.group_id)}
+        )
         enabled = await client.enable_environment("org-1")
         new_key = await client.create_key("org-1", "customer-key", {"customer_id": "42"})
         disabled = await client.disable_key("org-1", "key-id")
@@ -140,7 +147,9 @@ async def test_management_operations_and_pagination(provider):
     assert new_key["secret"] == "one-time-secret"
     assert disabled["status"] == "disabled"
     assert provider.auth_count == 1
-    assert [call[2]["offset"] for call in provider.calls if call[0] == "GET" and call[1] == "/api/v0/organizations"] == [
+    assert [
+        call[2]["offset"] for call in provider.calls if call[0] == "GET" and call[1] == "/api/v0/organizations"
+    ] == [
         "0",
         "5000",
     ]
@@ -162,21 +171,15 @@ async def test_management_operations_and_pagination(provider):
 
 
 @pytest.mark.asyncio
-async def test_auth_claim_mismatch_rejected(provider):
-    # Substitute the auth sender to isolate claim validation without network-side token use.
-    client = FiskalyManagementClient(provider.config)
-    client._session = object()
-
-    async def send(*_args, **_kwargs):
-        return {
-            "access_token": "wrong",
-            "access_token_claims": {"env": "LIVE", "organization_id": "wrong"},
-        }
-
-    client._send = send
-    with pytest.raises(FiskalyError, match="organization or environment"):
-        await client._authenticate()
-    client._session = None
+@pytest.mark.parametrize("mismatch", ["organization", "environment"])
+async def test_auth_claim_mismatch_rejected(provider, mismatch):
+    if mismatch == "organization":
+        provider.config.group_id = uuid4()
+    else:
+        provider.config.environment = "LIVE"
+    async with FiskalyManagementClient(provider.config) as client:
+        with pytest.raises(FiskalyError, match="organization or environment"):
+            await client._authenticate()
 
 
 @pytest.mark.asyncio

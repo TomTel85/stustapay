@@ -64,6 +64,9 @@ async def _is_reusable_stub_account(conn: Connection, account_id: int) -> bool:
             and not exists(select from payout where customer_account_id = a.id)
             and not exists(select from ticket_voucher where customer_account_id = a.id)
             and not exists(select from customer_session where customer = a.id)
+            and not exists(select from shared_topup_link where customer_account_id = a.id)
+            and not exists(select from pending_sumup_order where order_type = 'topup'
+                and (order_content #>> '{}')::json ->> 'customer_account_id' = a.id::text)
             and not exists(select from usr where customer_account_id = a.id)
             and not exists(select from account_tag_association_history where account_id = a.id)
             and not exists(
@@ -86,42 +89,6 @@ async def _is_reusable_stub_account(conn: Connection, account_id: int) -> bool:
         account_id,
     )
     return bool(result)
-
-
-async def _move_customer_account_references(
-    *,
-    conn: Connection,
-    source_account_id: int,
-    target_account_id: int,
-    target_user_tag_id: int,
-):
-    await conn.execute("delete from customer_info where customer_account_id = $1", target_account_id)
-    await conn.execute(
-        "update customer_info set customer_account_id = $2 where customer_account_id = $1",
-        source_account_id,
-        target_account_id,
-    )
-    await conn.execute(
-        "update payout set customer_account_id = $2 where customer_account_id = $1",
-        source_account_id,
-        target_account_id,
-    )
-    await conn.execute(
-        "update ordr set customer_account_id = $2 where customer_account_id = $1",
-        source_account_id,
-        target_account_id,
-    )
-    await conn.execute(
-        "update ticket_voucher set customer_account_id = $2 where customer_account_id = $1",
-        source_account_id,
-        target_account_id,
-    )
-    await conn.execute(
-        "update usr set customer_account_id = $2, user_tag_id = $3 where customer_account_id = $1",
-        source_account_id,
-        target_account_id,
-        target_user_tag_id,
-    )
 
 
 async def _search_user_tag_rows(conn: Connection, node: Node, search_term: str):
@@ -406,7 +373,6 @@ class AccountService(Service[Config]):
         self,
         *,
         conn: Connection,
-        current_user: User,
         node: Node,
         source_user_tag_id: int,
         target_user_tag_id: int,
@@ -451,47 +417,15 @@ class AccountService(Service[Config]):
         await conn.execute("delete from customer_session where customer = $1", source_account.id)
 
         target_account_id = target_row["account_id"]
-        used_existing_target_account = False
-
-        if target_account_id is None:
-            await conn.execute(
-                "update account set user_tag_id = $2 where id = $1",
-                source_account.id,
-                target_user_tag_id,
-            )
-            active_account_id = source_account.id
-        else:
+        if target_account_id is not None:
             if target_row["account_type"] != AccountType.private.value:
                 raise InvalidArgument("Target tag is assigned to a non-private account")
             if not await _is_reusable_stub_account(conn=conn, account_id=target_account_id):
                 raise InvalidArgument("Target tag is already assigned to an in-use account")
+            # Move only the wristband. Pending payments and offline snapshots refer to the original account ID.
+            await conn.execute("update account set user_tag_id = null where id = $1", target_account_id)
 
-            used_existing_target_account = True
-
-            if round(source_account.balance, 2) != 0 or source_account.vouchers != 0:
-                await book_transaction(
-                    conn=conn,
-                    source_account_id=source_account.id,
-                    target_account_id=target_account_id,
-                    conducting_user_id=current_user.id,
-                    amount=source_account.balance,
-                    voucher_amount=source_account.vouchers,
-                    description="Admin tag swap account migration",
-                )
-
-            await _move_customer_account_references(
-                conn=conn,
-                source_account_id=source_account.id,
-                target_account_id=target_account_id,
-                target_user_tag_id=target_user_tag_id,
-            )
-            await conn.execute("update account set user_tag_id = null where id = $1", source_account.id)
-            await conn.execute(
-                "update account_tag_association_history set account_id = $2 where account_id = $1",
-                source_account.id,
-                target_account_id,
-            )
-            active_account_id = target_account_id
+        await conn.execute("update account set user_tag_id = $2 where id = $1", source_account.id, target_user_tag_id)
 
         await conn.execute("update user_tag set comment = $2 where id = $1", source_user_tag_id, comment or None)
         if block_source_tag:
@@ -500,11 +434,7 @@ class AccountService(Service[Config]):
                 source_user_tag_id,
             )
 
-        active_customer = await fetch_customer(conn=conn, node=node, customer_id=active_account_id)
-        return SwapCustomerTagResponse(
-            customer_account_id=active_customer.id,
-            used_existing_target_account=used_existing_target_account,
-        )
+        return SwapCustomerTagResponse(customer_account_id=source_account.id, used_existing_target_account=False)
 
     @with_db_transaction
     @requires_node(event_only=True)
@@ -524,7 +454,7 @@ class AccountService(Service[Config]):
     async def update_account_balance(
         self, *, conn: Connection, current_user: User, account_id: int, new_balance: float
     ) -> bool:
-        raise RuntimeError("currently disallowed")
+        raise InvalidArgument("Direct balance changes are disabled. Use a balance transfer.")
 
     @with_db_transaction(read_only=True)
     @requires_node(event_only=True)

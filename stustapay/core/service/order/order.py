@@ -70,6 +70,7 @@ from stustapay.core.service.common.decorators import (
 from stustapay.core.service.common.error import InvalidArgument, ServiceException
 from stustapay.core.service.customer.common import reset_customer_payout_info
 from stustapay.core.service.order.pending_order import (
+    check_topup_capacity,
     fetch_pending_order,
     load_pending_sale,
     load_pending_ticket_sale,
@@ -101,8 +102,8 @@ from stustapay.core.service.tree.common import (
 )
 
 from ..till.common import get_cash_register_account_id
-from .booking import BookingIdentifier, NewLineItem, book_order
-from .offline import OfflineOrderMixin, cents, json_object
+from .booking import BookingIdentifier, NewLineItem, book_order, cents
+from .offline import OfflineOrderMixin, json_object
 from .stats import OrderStatsService
 from .voucher import VoucherService
 
@@ -420,6 +421,16 @@ class OrderService(OfflineOrderMixin, Service[Config]):
         return line_items
 
     @staticmethod
+    async def _check_payout_reservation(conn: Connection, account_id: int, new_balance: float) -> None:
+        if await conn.fetchval(
+            "select exists(select from payout p join payout_run r on r.id=p.payout_run_id "
+            "where p.customer_account_id=$1 and not r.done and not r.revoked and round(p.amount+coalesce(p.donation,0),2)>$2)",
+            account_id,
+            new_balance,
+        ):
+            raise InvalidArgument("Balance reserved for a scheduled payout")
+
+    @staticmethod
     async def _fetch_customer_by_user_tag(*, conn: Connection, node: Node, customer_tag_uid: int) -> Account:
         customer = await conn.fetch_maybe_one(
             Account,
@@ -434,36 +445,23 @@ class OrderService(OfflineOrderMixin, Service[Config]):
         return customer
 
     @staticmethod
-    async def _fetch_ticket_voucher(*, conn: Connection, node: Node, voucher_token: str) -> TicketVoucher:
-        ticket_voucher = await conn.fetch_maybe_one(
-            TicketVoucher,
-            "select t.* "
-            "from ticket_voucher t "
-            "join account a on (a.id = t.account_id) "
-            "where t.token = $1 and a.user_tag_id is null and t.node_id = any($2)",
+    async def _fetch_ticket_voucher(
+        *, conn: Connection, node: Node, voucher_token: str, ticket: Ticket
+    ) -> tuple[TicketVoucher, Account]:
+        row = await conn.fetchrow(
+            "select tv.id, tv.created_at, tv.node_id, tv.customer_account_id, tv.token "
+            "from ticket_voucher tv join account a on a.id = tv.customer_account_id "
+            "where tv.token = $1 and tv.node_id = $2 and a.node_id = $2 and a.type = 'private' "
+            "and a.user_tag_id is null and tv.redeemed_at is null",
             voucher_token,
-            node.ids_to_root,
+            node.event_node_id,
         )
-        if not ticket_voucher:
-            raise InvalidArgument("ticket voucher unknown or no longer valid")
-
-        return ticket_voucher
-
-    @staticmethod
-    async def _fetch_account_by_ticket_voucher(
-        *, conn: Connection, node: Node, ticket_voucher: TicketVoucher
-    ) -> Account:
-        account = await conn.fetch_maybe_one(
-            Account,
-            "select a.*, t.restriction as restriction "
-            "from account a join user_tag t on t.id = a.user_tag_id "
-            "where a.type = 'private' and a.node_id = any($1) and a.id = $2",
-            node.ids_to_root,
-            ticket_voucher.customer_account_id,
-        )
+        if row is None:
+            raise InvalidArgument("Ticket voucher unknown or already redeemed")
+        account = await get_account_by_id(conn=conn, node=node, account_id=row["customer_account_id"])
         if account is None:
-            raise InvalidArgument("couldn't find account assigned to voucher")
-        return account
+            raise InvalidArgument("Ticket voucher account not found")
+        return TicketVoucher(**dict(row), ticket=ticket, top_up_amount=0), account
 
     @with_db_transaction(read_only=True)
     @requires_terminal(user_privileges=[Privilege.can_book_orders, Privilege.can_topup])
@@ -475,7 +473,6 @@ class OrderService(OfflineOrderMixin, Service[Config]):
         current_till: Till,
         new_topup: NewTopUp,
     ) -> PendingTopUp:
-        event_settings = await fetch_restricted_event_settings_for_node(conn=conn, node_id=current_till.node_id)
         if new_topup.amount <= 0.0:
             raise InvalidArgument("Only topups with a positive amount are allowed")
 
@@ -501,17 +498,8 @@ class OrderService(OfflineOrderMixin, Service[Config]):
             conn=conn, node=node, customer_tag_uid=new_topup.customer_tag_uid
         )
 
-        # Get the appropriate balance limit based on VIP status
-        max_limit = (
-            event_settings.vip_max_account_balance if customer_account.is_vip else event_settings.max_account_balance
-        )
-        new_balance = customer_account.balance + new_topup.amount
-        if new_balance > max_limit:
-            too_much = new_balance - max_limit
-            raise InvalidArgument(
-                f"More than {max_limit:.02f}€ on accounts is disallowed! "
-                f"New balance would be {new_balance:.02f}€, which is {too_much:.02f}€ too much."
-            )
+        await check_topup_capacity(conn, customer_account.id, new_topup.amount)
+        new_balance = (cents(customer_account.balance) + cents(new_topup.amount)) / 100
 
         return PendingTopUp(
             amount=new_topup.amount,
@@ -766,9 +754,11 @@ class OrderService(OfflineOrderMixin, Service[Config]):
             order.new_voucher_balance = customer_account.vouchers - voucher_usage.used_vouchers
             order.line_items.extend(voucher_usage.additional_line_items)
 
+            order.new_balance = (cents(customer_account.balance) - cents(order.total_price)) / 100
+            if order.new_balance < customer_account.balance:
+                await self._check_payout_reservation(conn, customer_account.id, order.new_balance)
             if event_settings.post_payment_allowed:
                 # Allow negative balance (post-payment)
-                order.new_balance = customer_account.balance - order.total_price
                 max_negative_balance = -1 * event_settings.max_account_balance
 
                 # Check if the new balance exceeds the allowed debt
@@ -780,12 +770,10 @@ class OrderService(OfflineOrderMixin, Service[Config]):
                     )
             else:
                 # Disallow post-payment; ensure sufficient funds
-                if customer_account.balance < order.total_price:
+                if order.new_balance < 0:
                     raise NotEnoughFundsException(
                         needed_fund=order.total_price, available_fund=customer_account.balance
                     )
-
-                order.new_balance = customer_account.balance - order.total_price
 
                 # Get the appropriate balance limit based on VIP status
                 max_limit = (
@@ -800,12 +788,6 @@ class OrderService(OfflineOrderMixin, Service[Config]):
                     raise InvalidArgument(
                         f"More than {max_limit:.02f}€ on accounts is disallowed! "
                         f"New balance would be {order.new_balance:.02f}€, which is {too_much:.02f}€ too much."
-                    )
-
-                # Ensure balance does not go below zero
-                if order.new_balance < 0:
-                    raise InvalidArgument(
-                        f"Account balance cannot be negative. New balance would be {order.new_balance:.02f}€"
                     )
 
         return order
@@ -1434,7 +1416,8 @@ class OrderService(OfflineOrderMixin, Service[Config]):
                 f"Payout amount ({payout_amount:.02f}€) is more than balance ({customer_account.balance:.02f}€)"
             )
 
-        new_balance = customer_account.balance - payout_amount
+        new_balance = (cents(customer_account.balance) - cents(payout_amount)) / 100
+        await self._check_payout_reservation(conn, customer_account.id, new_balance)
         max_positive_balance = (
             event_settings.vip_max_account_balance if customer_account.is_vip else event_settings.max_account_balance
         )
@@ -1567,23 +1550,19 @@ class OrderService(OfflineOrderMixin, Service[Config]):
     async def check_ticket_scan(
         self, *, conn: Connection, node: Node, current_till: Till, new_ticket_scan: NewTicketScan
     ) -> TicketScanResult:
-        can_sell_tickets = await conn.fetchval(
-            "select allow_ticket_sale from till_profile where id = $1", current_till.active_profile_id
+        if not new_ticket_scan.customer_tags:
+            raise InvalidArgument("At least one wristband is required")
+        profile = await conn.fetchrow(
+            "select allow_ticket_sale, allow_top_up, allow_ticket_vouchers, layout_id from till_profile where id=$1",
+            current_till.active_profile_id,
         )
-        if not can_sell_tickets:
+        if not profile or not profile["allow_ticket_sale"]:
             raise TillPermissionException("This terminal is not allowed to sell tickets")
-
-        # check if custom top up is allowed at this till
-        can_top_up = await conn.fetchval(
-            "select allow_top_up from till_profile where id = $1", current_till.active_profile_id
-        )
-        total_top_up = sum(scan.top_up_amount for scan in new_ticket_scan.customer_tags)
-        if total_top_up > 0.0 and not can_top_up:
+        if any(scan.top_up_amount < 0 for scan in new_ticket_scan.customer_tags):
+            raise InvalidArgument("Top-up amounts cannot be negative")
+        if not profile["allow_top_up"] and any(scan.top_up_amount for scan in new_ticket_scan.customer_tags):
             raise TillPermissionException("This terminal is not allowed to sell tickets with topup")
-
-        layout_id = await conn.fetchval(
-            "select layout_id from till_profile tp where id = $1", current_till.active_profile_id
-        )
+        layout_id = profile["layout_id"]
         scan_pins = [x.tag_pin for x in new_ticket_scan.customer_tags]
         scan_uids = [x.tag_uid for x in new_ticket_scan.customer_tags]
 
@@ -1653,19 +1632,16 @@ class OrderService(OfflineOrderMixin, Service[Config]):
 
             # check if the given scanned voucher token is still valid
             if voucher_token := customer_tag.voucher_token:
-                ticket_voucher = await self._fetch_ticket_voucher(conn=conn, node=node, voucher_token=voucher_token)
-
+                if not profile["allow_ticket_vouchers"]:
+                    raise TillPermissionException("This terminal cannot redeem ticket vouchers")
                 if voucher_token in known_voucher_tokens:
                     raise InvalidArgument("ticket voucher used again in same booking")
                 known_voucher_tokens.add(voucher_token)
-
-                account = await self._fetch_account_by_ticket_voucher(
-                    conn=conn, node=node, ticket_voucher=ticket_voucher
+                ticket_voucher, account = await self._fetch_ticket_voucher(
+                    conn=conn, node=node, voucher_token=voucher_token, ticket=ticket
                 )
-                # ticket was already sold due to voucher
-                ticket.total_price = 0.0
-                ticket.initial_top_up_amount = 0.0
-
+                # Admission was prepaid. Only an extra on-site top-up is charged here.
+                ticket = ticket.model_copy(update={"price": 0.0, "total_price": 0.0, "initial_top_up_amount": 0.0})
             else:
                 total_price += ticket.total_price
 

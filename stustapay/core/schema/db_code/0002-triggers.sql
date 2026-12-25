@@ -206,39 +206,28 @@ create trigger user_to_role_updated_trigger
     for each row
 execute function user_to_role_updated();
 
-create or replace function check_account_balance() returns trigger as
-$$
-<<locals>> declare
-    new_balance numeric;
-    --max_balance numeric;
+drop trigger if exists max_balance_limited on account;
+drop function if exists check_account_balance();
+
+create or replace function protect_scheduled_payout() returns trigger as $$
 begin
-    -- select value::numeric into locals.max_balance from config where key = 'max_account_balance';
+    if exists (
+        select from payout p join payout_run r on r.id = p.payout_run_id
+        where p.customer_account_id = old.id and not r.done and not r.revoked
+          and (new.user_tag_id is null or round(new.balance, 2) < round(p.amount + coalesce(p.donation, 0), 2))
+    ) then
+        raise check_violation using message = 'Balance reserved for a scheduled payout';
+    end if;
+    return new;
+end;
+$$ language plpgsql set search_path = "$user", public;
 
-    -- Since this constraint function runs at the end of a db transaction we need to fetch the current balance
-    -- from the table manually. If we were to use NEW.balance we'd still have the old balance at the time of
-    -- the insert / update.
-    select balance into locals.new_balance from account where id = NEW.id;
-
-    -- if NEW.type = 'private' and round(locals.new_balance, 2) > round(locals.max_balance, 2) then
-    --     raise 'Customers can have a maximum balance of at most %. New balance would be %.', locals.max_balance, locals.new_balance;
-    -- end if;
-
-    -- if NEW.type = 'private' and round(locals.new_balance, 2) < 0 then
-    --     raise 'Customers cannot have a negative balance. New balance would be %.', locals.new_balance;
-    -- end if;
-
-    return NEW;
-end
-$$ language plpgsql
-    set search_path = "$user", public;
-
--- we need to use a constraint trigger for the balance check as normal table level check constraints do not support
--- the deferrable initially deferred setting
-create constraint trigger max_balance_limited
-    after insert or update
-    on account deferrable initially deferred
-    for each row
-execute function check_account_balance();
+drop trigger if exists protect_scheduled_payout on account;
+create trigger protect_scheduled_payout
+    before update of balance, user_tag_id on account
+    for each row when (old.type = 'private' and
+        (new.balance < old.balance or (old.user_tag_id is not null and new.user_tag_id is null)))
+execute function protect_scheduled_payout();
 
 create or replace function update_tag_association_history() returns trigger as
 $$

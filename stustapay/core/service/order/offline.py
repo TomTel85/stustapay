@@ -46,6 +46,7 @@ from stustapay.core.schema.tree import Node
 from stustapay.core.schema.user import CurrentUser, Privilege
 from stustapay.core.service.common.decorators import requires_node, requires_terminal, requires_user
 from stustapay.core.service.common.error import InvalidArgument, ServiceException
+from stustapay.core.service.order.booking import cents
 from stustapay.core.service.order.pending_order import make_sale_bookings
 from stustapay.core.service.tree.common import fetch_node, fetch_restricted_event_settings_for_node
 
@@ -68,10 +69,6 @@ class OfflineOwner:
         return cls(
             terminal.id, terminal.node_id, terminal.till.id if terminal.till else 0, terminal.active_user_id or 0
         )
-
-
-def cents(value: float) -> int:
-    return int((Decimal(str(value)) * 100).to_integral_value())
 
 
 def offline_price_cents(value: float) -> int:
@@ -521,6 +518,7 @@ class OfflineOrderMixin:
             cash_register_id=row["cash_register_id"],
             buttons=booking.sale.buttons,
             z_nr=json_object(row["till_config"])["z_nr"],
+            booked_at=booking.recorded_at,
         )
         # A transaction captured offline cannot acquire a historical cloud signature on import.
         await conn.execute(

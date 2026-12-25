@@ -15,6 +15,7 @@ from stustapay.core.schema.order import (
     PaymentMethod,
     PendingSale,
 )
+from stustapay.core.schema.payout import NewPayoutRun
 from stustapay.core.schema.product import NewProduct, Product
 from stustapay.core.schema.tax_rate import TaxRate
 from stustapay.core.schema.till import (
@@ -826,3 +827,39 @@ async def test_bulk_button_lookup_preserves_repeated_and_direct_positions(
     assert [item.quantity for item in products] == [2, 2, -1, 3, 3]
     assert products[2].product.id == sale_products.deposit_product.id
     assert [item.product.id for item in products[:2]] == [item.product.id for item in products[3:]]
+
+
+async def test_sale_rejects_reserved_balance_before_booking(
+    db_connection,
+    customer,
+    customer_service,
+    order_service,
+    event_node,
+    event_admin_token,
+    terminal_token,
+    sale_products,
+    cashier,
+    login_supervised_user,
+):
+    await login_supervised_user(user_tag_uid=cashier.user_tag_uid, user_role_id=cashier.cashier_role.id)
+    await db_connection.execute(
+        "update customer_info set donate_all=true, has_entered_info=true, payout_export=true where customer_account_id=$1",
+        customer.account_id,
+    )
+    run = await customer_service.payout.create_payout_run(
+        token=event_admin_token,
+        node_id=event_node.id,
+        new_payout_run=NewPayoutRun(max_num_payouts=1, max_payout_sum=1000),
+    )
+    sale = NewSale(
+        uuid=uuid.uuid4(),
+        buttons=[Button(till_button_id=sale_products.beer_button.id, quantity=1)],
+        customer_tag_uid=customer.tag.uid,
+        payment_method=PaymentMethod.tag,
+    )
+    with pytest.raises(InvalidArgument, match="reserved"):
+        await order_service.check_sale(token=terminal_token, new_sale=sale)
+    await customer_service.payout.revoke_payout_run(
+        token=event_admin_token, node_id=event_node.id, payout_run_id=run.id
+    )
+    assert (await order_service.check_sale(token=terminal_token, new_sale=sale)).new_balance < START_BALANCE

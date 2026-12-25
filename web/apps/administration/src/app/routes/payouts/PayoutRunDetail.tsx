@@ -217,6 +217,7 @@ export const PayoutRunDetail: React.FC = () => {
     {
       label: t("payoutRun.downloadCsv"),
       onClick: downloadCsv,
+      disabled: payoutRun.revoked,
       color: "success",
       icon: <FileDownloadIcon />,
     },
@@ -237,7 +238,7 @@ export const PayoutRunDetail: React.FC = () => {
     {
       label: t("payoutRun.downloadPreviousSepa"),
       onClick: downloadPreviousSepa,
-      disabled: !payoutRun.sepa_was_generated,
+      disabled: payoutRun.revoked || !payoutRun.sepa_was_generated,
       color: "success",
       icon: <FileDownloadIcon />,
     },

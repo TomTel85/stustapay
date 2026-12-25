@@ -1,22 +1,10 @@
-import {
-  useCheckCheckoutMutation,
-  useCreateCheckoutMutation,
-  useGetCustomerQuery,
-} from "@/api";
+import { useCheckoutPolling } from "./useCheckoutPolling";
+import { useCheckCheckoutMutation, useCreateCheckoutMutation, useGetCustomerQuery } from "@/api";
 import { PageContainer, SumupPaymentMethods } from "@/components";
 import { usePublicConfig } from "@/hooks";
 import i18n from "@/i18n";
 import { Cancel as CancelIcon, CheckCircle as CheckCircleIcon } from "@mui/icons-material";
-import {
-  Alert,
-  AlertTitle,
-  Box,
-  Button,
-  LinearProgress,
-  Link,
-  Stack,
-  Typography,
-} from "@mui/material";
+import { Alert, AlertTitle, Box, Button, LinearProgress, Link, Stack, Typography } from "@mui/material";
 import { Loading } from "@stustapay/components";
 import { FormCurrencyInput } from "@stustapay/form-components";
 import { toFormikValidationSchema } from "@stustapay/utils";
@@ -33,7 +21,6 @@ const TopUpSchema = z.object({
   amount: z.number().int(i18n.t("topup.errorAmountMustBeIntegral")).positive(i18n.t("topup.errorAmountGreaterZero")),
 });
 
-const EXTENDED_CHECKOUT_POLL_INTERVAL_MS = 30 * 1000;
 const STALLED_CHECKOUT_TIMEOUT_MS = 2 * 60 * 1000;
 const QUICK_TOPUP_AMOUNTS = [10, 20, 50, 100];
 
@@ -100,8 +87,7 @@ export const TopUp: React.FC = () => {
   const sumupCard = React.useRef<SumUpCardInstance | undefined>(undefined);
   const handleSumupCardResp = React.useRef<SumUpCardRespHandler | undefined>(undefined);
   const handleSumupCardLoad = React.useRef<SumUpCardLoadHandler | undefined>(undefined);
-  const checkoutPollTimeout = React.useRef<number | null>(null);
-  const checkoutPollRun = React.useRef(0);
+  const { start: pollCheckout, stop: clearCheckoutPoll } = useCheckoutPolling();
   const hasSeenAuthScreen = React.useRef(false);
   const hasShownPendingWarning = React.useRef(false);
 
@@ -124,13 +110,6 @@ export const TopUp: React.FC = () => {
     dispatch({ type: "reset" });
   };
 
-  const clearCheckoutPoll = () => {
-    if (checkoutPollTimeout.current !== null) {
-      window.clearTimeout(checkoutPollTimeout.current);
-      checkoutPollTimeout.current = null;
-    }
-  };
-
   const unmountSumupCard = () => {
     if (sumupCard.current) {
       sumupCard.current.unmount();
@@ -140,7 +119,6 @@ export const TopUp: React.FC = () => {
 
   React.useEffect(() => {
     return () => {
-      clearCheckoutPoll();
       unmountSumupCard();
     };
   }, []);
@@ -151,13 +129,12 @@ export const TopUp: React.FC = () => {
     }
 
     clearCheckoutPoll();
-    checkoutPollRun.current += 1;
     hasSeenAuthScreen.current = false;
     hasShownPendingWarning.current = false;
     setSumupMessage(null);
     setIsExtendedPending(false);
     unmountSumupCard();
-  }, [state.stage]);
+  }, [state.stage, clearCheckoutPoll]);
 
   React.useEffect(() => {
     if (state.stage !== "sumup") {
@@ -190,7 +167,7 @@ export const TopUp: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [checkCheckout, state, t]);
+  }, [checkCheckout, clearCheckoutPoll, state, t]);
 
   React.useEffect(() => {
     if (state.stage !== "sumup") {
@@ -225,63 +202,15 @@ export const TopUp: React.FC = () => {
     };
 
     const startCheckoutStatusPolling = (reason: Exclude<SumUpResponseType, "invalid">, startExtended = false) => {
-      if (state.stage !== "sumup") {
-        return;
-      }
-
-      clearCheckoutPoll();
-      const pollRun = ++checkoutPollRun.current;
-      const maxAttempts = reason === "success" ? 8 : 20;
-      let attempt = startExtended ? maxAttempts : 0;
-
-      const scheduleNextPoll = (delayMs: number) => {
-        clearCheckoutPoll();
-        checkoutPollTimeout.current = window.setTimeout(() => {
-          void pollCheckoutStatus();
-        }, delayMs);
-      };
-
-      const pollCheckoutStatus = async () => {
-        if (checkoutPollRun.current !== pollRun || state.stage !== "sumup") {
-          return;
-        }
-
-        try {
-          const resp = await checkCheckout({ checkCheckoutPayload: { order_uuid: state.checkout.orderUUID } }).unwrap();
-          if (checkoutPollRun.current !== pollRun || state.stage !== "sumup") {
-            return;
-          }
-
-          if (handleCheckoutStatus(resp.status)) {
-            return;
-          }
-
-          attempt += 1;
-          if (attempt >= maxAttempts) {
-            enterExtendedPending();
-            scheduleNextPoll(EXTENDED_CHECKOUT_POLL_INTERVAL_MS);
-            return;
-          }
-
-          setSumupMessage(hasSeenAuthScreen.current ? t("topup.awaiting3ds") : t("topup.processingPayment"));
-          scheduleNextPoll(reason === "success" ? Math.min(8000, 1000 * 2 ** (attempt - 1)) : 2000);
-        } catch {
-          if (checkoutPollRun.current !== pollRun || state.stage !== "sumup") {
-            return;
-          }
-
-          attempt += 1;
-          if (attempt >= 5) {
-            enterExtendedPending();
-            scheduleNextPoll(EXTENDED_CHECKOUT_POLL_INTERVAL_MS);
-            return;
-          }
-
-          scheduleNextPoll(2000);
-        }
-      };
-
-      void pollCheckoutStatus();
+      pollCheckout({
+        check: () => checkCheckout({ checkCheckoutPayload: { order_uuid: state.checkout.orderUUID } }).unwrap(),
+        handleStatus: handleCheckoutStatus,
+        onWaiting: () =>
+          setSumupMessage(hasSeenAuthScreen.current ? t("topup.awaiting3ds") : t("topup.processingPayment")),
+        onDelayed: enterExtendedPending,
+        success: reason === "success",
+        delayed: startExtended,
+      });
     };
 
     handleSumupCardResp.current = (type: SumUpResponseType, body?: unknown) => {
@@ -320,9 +249,7 @@ export const TopUp: React.FC = () => {
       }
 
       if (type === "error") {
-        setSumupMessage(
-          hasSeenAuthScreen.current ? t("topup.awaiting3ds") : t("topup.processingPayment")
-        );
+        setSumupMessage(hasSeenAuthScreen.current ? t("topup.awaiting3ds") : t("topup.processingPayment"));
         startCheckoutStatusPolling(type);
         return;
       }
@@ -367,7 +294,7 @@ export const TopUp: React.FC = () => {
       stalledCheckoutActive = false;
       window.clearTimeout(stalledCheckoutTimeout);
     };
-  }, [checkCheckout, dispatch, isExtendedPending, state, t]);
+  }, [checkCheckout, clearCheckoutPoll, dispatch, isExtendedPending, pollCheckout, state, t]);
 
   React.useEffect(() => {
     if (state.stage !== "sumup") {
@@ -400,14 +327,7 @@ export const TopUp: React.FC = () => {
         dispatch({ type: "sumup-error", message: t("topup.error.message") });
       }
     }
-  }, [
-    state,
-    i18n.language,
-    dispatch,
-    t,
-    config.google_pay_merchant_id,
-    config.google_pay_merchant_name,
-  ]);
+  }, [state, i18n.language, dispatch, t, config.google_pay_merchant_id, config.google_pay_merchant_name]);
 
   if (!config.sumup_topup_enabled) {
     toast.error(t("topup.sumupTopupDisabled"));
@@ -507,7 +427,9 @@ export const TopUp: React.FC = () => {
                     type="submit"
                     variant="contained"
                     color="primary"
-                    disabled={formik.isSubmitting || !formik.values.amount || formik.values.amount <= 0 || !formik.isValid}
+                    disabled={
+                      formik.isSubmitting || !formik.values.amount || formik.values.amount <= 0 || !formik.isValid
+                    }
                   >
                     {t("topup.next")}
                   </Button>
@@ -533,7 +455,11 @@ export const TopUp: React.FC = () => {
             >
               {t("topup.existingCheckout.replace", { amount: requestedAmount })}
             </Button>
-            <Button variant="outlined" disabled={isCreatingCheckout} onClick={() => dispatch({ type: "resume-checkout" })}>
+            <Button
+              variant="outlined"
+              disabled={isCreatingCheckout}
+              onClick={() => dispatch({ type: "resume-checkout" })}
+            >
               {t("topup.existingCheckout.resume", { amount: existingAmount })}
             </Button>
           </Stack>
@@ -572,7 +498,7 @@ export const TopUp: React.FC = () => {
               justifyContent: "center",
               alignItems: "center",
               width: "100%",
-              mt: 4
+              mt: 4,
             }}
           >
             <CheckCircleIcon color="success" sx={{ fontSize: "10em" }} />
@@ -582,7 +508,14 @@ export const TopUp: React.FC = () => {
     case "error":
       return (
         <PageContainer title={t("topup.onlineTopUp")}>
-          <Alert severity="error" action={<Button onClick={reset} color="inherit" size="small">{t("topup.tryAgain")}</Button>}>
+          <Alert
+            severity="error"
+            action={
+              <Button onClick={reset} color="inherit" size="small">
+                {t("topup.tryAgain")}
+              </Button>
+            }
+          >
             <AlertTitle>{t("topup.error.title")}</AlertTitle>
             {state.message || t("topup.error.message")}
           </Alert>
@@ -592,7 +525,7 @@ export const TopUp: React.FC = () => {
               justifyContent: "center",
               alignItems: "center",
               width: "100%",
-              mt: 4
+              mt: 4,
             }}
           >
             <CancelIcon color="error" sx={{ fontSize: "10em" }} />

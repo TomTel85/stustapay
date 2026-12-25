@@ -794,7 +794,11 @@ async def test_create_online_topup_checkout_rejects_paid_checkout_when_booking_f
 
 
 async def test_check_online_topup_checkout_recovers_after_sumup_lookup_error(
-    customer_service: CustomerService, db_connection: Connection, test_customer: Customer, event_node: Node
+    monkeypatch: pytest.MonkeyPatch,
+    customer_service: CustomerService,
+    db_connection: Connection,
+    test_customer: Customer,
+    event_node: Node,
 ):
     customer_service.sumup.config.core.sumup_enabled = True
     auth = await customer_service.login_customer(
@@ -804,17 +808,16 @@ async def test_check_online_topup_checkout_recovers_after_sumup_lookup_error(
     sumup_api = OnlineTopUpSumUpApiMock(api_key="test", merchant_code="merchant")
     customer_service.sumup._create_sumup_api = lambda merchant_code, api_key: sumup_api  # type: ignore
     _, order_uuid = await customer_service.sumup.create_online_topup_checkout(token=auth.token, amount=20)
-    find_checkout = sumup_api.find_checkout
 
     async def unavailable(order_uuid):
         raise SumUpError("temporary outage")
 
-    sumup_api.find_checkout = unavailable
-    assert (
-        await customer_service.sumup.check_online_topup_checkout(token=auth.token, order_uuid=order_uuid)
-        == SumUpCheckoutStatus.PENDING
-    )
-    sumup_api.find_checkout = find_checkout
+    with monkeypatch.context() as patch:
+        patch.setattr(sumup_api, "find_checkout", unavailable)
+        assert (
+            await customer_service.sumup.check_online_topup_checkout(token=auth.token, order_uuid=order_uuid)
+            == SumUpCheckoutStatus.PENDING
+        )
     sumup_api.checkouts[order_uuid].status = SumUpCheckoutStatus.PAID
     assert (
         await customer_service.sumup.check_online_topup_checkout(token=auth.token, order_uuid=order_uuid)
@@ -945,6 +948,15 @@ async def test_check_online_topup_checkout_books_late_paid_checkout_after_local_
         order_uuid,
     )
     sumup_api.checkouts[order_uuid].status = SumUpCheckoutStatus.PAID
+
+    await db_connection.execute("update account set balance = 150 where id = $1", test_customer.id)
+    assert (
+        await customer_service.sumup.check_online_topup_checkout(token=auth.token, order_uuid=order_uuid)
+        == SumUpCheckoutStatus.PENDING
+    )
+    assert await db_connection.fetchval("select status from pending_sumup_order where uuid=$1", order_uuid) == "pending"
+    assert await db_connection.fetchval("select balance from account where id=$1", test_customer.id) == 150
+    await db_connection.execute("update account set balance = 120 where id = $1", test_customer.id)
 
     assert (
         await customer_service.sumup.check_online_topup_checkout(
@@ -1095,7 +1107,7 @@ async def test_shared_topup_link_is_scoped_to_customer_portal_base_url(
         )
 
 
-async def test_shared_topup_checkout_books_contributor_without_reserving_pending_balance(
+async def test_shared_topup_checkout_reserves_pending_balance(
     customer_service: CustomerService, db_connection: Connection, test_customer: Customer, event_node: Node
 ):
     await _set_group_topup_enabled(db_connection, event_node, True)
@@ -1131,9 +1143,14 @@ async def test_shared_topup_checkout_books_contributor_without_reserving_pending
         == 20
     )
 
+    with pytest.raises(InvalidArgument, match="pending payments"):
+        await customer_service.sumup.create_shared_topup_checkout(token=link.token, amount=6, contributor_name="Bob")
+    with pytest.raises(InvalidArgument, match="pending payments"):
+        await customer_service.sumup.create_online_topup_checkout(token=auth.token, amount=6)
+
     _, second_order_uuid = await customer_service.sumup.create_shared_topup_checkout(
         token=link.token,
-        amount=6,
+        amount=5,
         contributor_name="Bob",
     )
     assert second_order_uuid != first_order_uuid
@@ -1156,7 +1173,7 @@ async def test_shared_topup_checkout_books_contributor_without_reserving_pending
     assert first_contribution.amount == 20
     assert first_contribution.status == PendingOrderStatus.pending.value
     assert second_contribution.contributor_name == "Bob"
-    assert second_contribution.amount == 6
+    assert second_contribution.amount == 5
     assert second_contribution.status == PendingOrderStatus.pending.value
 
     sumup_api.checkouts[first_order_uuid].status = SumUpCheckoutStatus.PAID
@@ -1350,6 +1367,7 @@ async def test_shared_topup_checkout_pending_checkout_cap(
     sumup_api = OnlineTopUpSumUpApiMock(api_key="test", merchant_code="merchant")
     customer_service.sumup._create_sumup_api = lambda merchant_code, api_key: sumup_api  # type: ignore
 
+    await db_connection.execute("update account set balance = 0 where id=$1", test_customer.id)
     for i in range(MAX_PENDING_SHARED_TOPUP_CHECKOUTS_PER_LINK):
         await customer_service.sumup.create_shared_topup_checkout(
             token=link.token,

@@ -554,7 +554,8 @@ async def test_dashboard_overview_includes_pending_online_donations(
     donate_all_account_id = await _create_customer_account(db_connection, event_node, create_random_user_tag)
 
     await db_connection.execute(
-        "update customer_info set has_entered_info = true, payout_export = true, donation = $2 "
+        "update customer_info set iban = 'DE89370400440532013000', has_entered_info = true, "
+        "payout_export = true, donation = $2 "
         "where customer_account_id = $1",
         partial_donation_account_id,
         12.5,
@@ -572,6 +573,7 @@ async def test_dashboard_overview_includes_pending_online_donations(
     )
 
     assert overview.online_donation == 112.5
+    assert overview.online_for_payout == 87.5
 
 
 async def test_revenue_stats_apply_expected_cancellation_scope(

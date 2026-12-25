@@ -36,7 +36,7 @@ def test_mobile_checkout_marks_the_same_browser_tab_before_loading_sumup():
 @pytest.mark.parametrize("status", ["PENDING", "PAID"])
 async def test_mobile_checkout_returns_actual_checkout_amount_and_status(monkeypatch, status):
     from types import SimpleNamespace
-    from unittest.mock import AsyncMock
+    from unittest.mock import AsyncMock, Mock
     from uuid import uuid4
 
     from stustapay.customer_portal.routers import mobile_checkout
@@ -45,8 +45,8 @@ async def test_mobile_checkout_returns_actual_checkout_amount_and_status(monkeyp
     order_uuid = uuid4()
     checkout = SimpleNamespace(id="checkout-id", amount=20.0, status=SumUpCheckoutStatus(status))
     config = SimpleNamespace(secret_key="test-key", jwt_token_algorithm="HS256")
-    request = SimpleNamespace(state=SimpleNamespace(context=SimpleNamespace(config=SimpleNamespace(core=config))))
-    service = SimpleNamespace(
+    request = Mock(state=SimpleNamespace(context=SimpleNamespace(config=SimpleNamespace(core=config))))
+    service = Mock(
         sumup=SimpleNamespace(
             create_online_topup_checkout=AsyncMock(return_value=(checkout, order_uuid)),
             resume_online_topup_checkout=AsyncMock(return_value=checkout),

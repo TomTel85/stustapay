@@ -41,7 +41,8 @@ class VoucherService(Service[Config]):
             remaining_vouchers = max_vouchers - used_vouchers
 
             if (
-                current_line_item.product.price_in_vouchers is None
+                current_line_item.quantity <= 0
+                or current_line_item.product.price_in_vouchers is None
                 or current_line_item.product.price_per_voucher is None
             ):
                 continue

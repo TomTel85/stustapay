@@ -138,13 +138,14 @@ describe("SharedTopUp", () => {
     );
 
   const startSharedTopUp = async () => {
-    renderSharedTopUp();
+    const view = renderSharedTopUp();
 
     fireEvent.change(screen.getByLabelText("Your name"), { target: { value: "Alice" } });
     fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "20" } });
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
 
     await screen.findByText("Processing payment");
+    return view;
   };
 
   const triggerSumupResponse = async (type: "sent" | "auth-screen" | "error" | "success") => {
@@ -205,6 +206,22 @@ describe("SharedTopUp", () => {
   afterEach(() => {
     jest.useRealTimers();
     window.history.replaceState({}, "", "/");
+  });
+
+  test("stops polling when a pending request finishes after unmount", async () => {
+    const view = await startSharedTopUp();
+    jest.useFakeTimers();
+    let finish!: (value: { status: string }) => void;
+    const pending = new Promise<{ status: string }>((resolve) => {
+      finish = resolve;
+    });
+    mockCheckSharedTopupCheckout.mockReturnValue({ unwrap: () => pending });
+    await triggerSumupResponse("success");
+    view.unmount();
+    const calls = mockCheckSharedTopupCheckout.mock.calls.length;
+    await act(async () => finish({ status: "PENDING" }));
+    await advanceTimersByTime(31000);
+    expect(mockCheckSharedTopupCheckout).toHaveBeenCalledTimes(calls);
   });
 
   test("continues polling automatically when the shared checkout takes longer than expected", async () => {

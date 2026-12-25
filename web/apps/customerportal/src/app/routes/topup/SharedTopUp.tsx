@@ -1,3 +1,4 @@
+import { useCheckoutPolling } from "./useCheckoutPolling";
 import {
   useCheckSharedTopupCheckoutMutation,
   useCreateSharedTopupCheckoutMutation,
@@ -19,11 +20,12 @@ import { z } from "zod";
 import type { SumUpCardInstance, SumUpResponseType } from "./SumUpCard";
 import { getGooglePayWidgetOptions } from "./sumUpGooglePay";
 
-const EXTENDED_CHECKOUT_POLL_INTERVAL_MS = 30 * 1000;
 const GROUP_TOPUP_DISABLED_MESSAGE = "Group top-up is currently disabled";
 
 const getRedirectOrderUUID = (locationSearch: string, tokenSearch?: string): string | null => {
-  const queryValue = new URLSearchParams(locationSearch || tokenSearch || window.location.search || "").get("order_uuid");
+  const queryValue = new URLSearchParams(locationSearch || tokenSearch || window.location.search || "").get(
+    "order_uuid"
+  );
   if (queryValue) {
     return queryValue;
   }
@@ -31,7 +33,11 @@ const getRedirectOrderUUID = (locationSearch: string, tokenSearch?: string): str
 };
 
 const SharedTopUpSchema = z.object({
-  contributor_name: z.string().trim().min(1, i18n.t("topup.shared.nameRequired")).max(80, i18n.t("topup.shared.nameTooLong")),
+  contributor_name: z
+    .string()
+    .trim()
+    .min(1, i18n.t("topup.shared.nameRequired"))
+    .max(80, i18n.t("topup.shared.nameTooLong")),
   amount: z.number().int(i18n.t("topup.errorAmountMustBeIntegral")).positive(i18n.t("topup.errorAmountGreaterZero")),
 });
 
@@ -88,10 +94,11 @@ export const SharedTopUp: React.FC = () => {
     () => getRedirectOrderUUID(location.search, tokenSearch),
     [location.search, tokenSearch]
   );
-  const { data: publicInfo, error: publicInfoError, isLoading: isPublicInfoLoading } = useGetSharedTopupPublicInfoQuery(
-    { sharedTopupToken: token },
-    { skip: token.length === 0 }
-  );
+  const {
+    data: publicInfo,
+    error: publicInfoError,
+    isLoading: isPublicInfoLoading,
+  } = useGetSharedTopupPublicInfoQuery({ sharedTopupToken: token }, { skip: token.length === 0 });
   const [createCheckout] = useCreateSharedTopupCheckoutMutation();
   const [checkCheckout] = useCheckSharedTopupCheckoutMutation();
   const initialState: SharedTopUpState = orderUUIDFromRedirect
@@ -100,17 +107,9 @@ export const SharedTopUp: React.FC = () => {
   const [state, dispatch] = React.useReducer(reducer, initialState);
   const [sumupMessage, setSumupMessage] = React.useState<string | null>(null);
   const sumupCard = React.useRef<SumUpCardInstance | undefined>(undefined);
-  const pollTimeout = React.useRef<number | null>(null);
-  const pollRun = React.useRef(0);
+  const { start: pollCheckout, stop: clearPoll } = useCheckoutPolling();
   const hasSeenAuthScreen = React.useRef(false);
   const hasShownPendingWarning = React.useRef(false);
-
-  const clearPoll = () => {
-    if (pollTimeout.current !== null) {
-      window.clearTimeout(pollTimeout.current);
-      pollTimeout.current = null;
-    }
-  };
 
   const unmountSumupCard = () => {
     if (sumupCard.current) {
@@ -128,7 +127,6 @@ export const SharedTopUp: React.FC = () => {
 
   React.useEffect(() => {
     return () => {
-      clearPoll();
       unmountSumupCard();
     };
   }, []);
@@ -136,7 +134,6 @@ export const SharedTopUp: React.FC = () => {
   React.useEffect(() => {
     if (state.stage !== "sumup") {
       clearPoll();
-      pollRun.current += 1;
       hasSeenAuthScreen.current = false;
       hasShownPendingWarning.current = false;
       setSumupMessage(null);
@@ -171,62 +168,19 @@ export const SharedTopUp: React.FC = () => {
     };
 
     const startPolling = (reason: Exclude<SumUpResponseType, "invalid">, startExtended = false) => {
-      clearPoll();
-      const currentPollRun = ++pollRun.current;
-      const maxAttempts = reason === "success" ? 8 : 20;
-      let attempt = startExtended ? maxAttempts : 0;
-
-      const scheduleNextPoll = (delayMs: number) => {
-        clearPoll();
-        pollTimeout.current = window.setTimeout(() => {
-          void poll();
-        }, delayMs);
-      };
-
-      const poll = async () => {
-        if (pollRun.current !== currentPollRun || state.stage !== "sumup") {
-          return;
-        }
-
-        try {
-          const resp = await checkCheckout({
+      pollCheckout({
+        check: () =>
+          checkCheckout({
             sharedTopupToken: token,
             checkSharedTopupCheckoutPayload: { order_uuid: state.orderUUID },
-          }).unwrap();
-          if (pollRun.current !== currentPollRun || state.stage !== "sumup") {
-            return;
-          }
-
-          if (handleCheckoutStatus(resp.status)) {
-            return;
-          }
-
-          attempt += 1;
-          if (attempt >= maxAttempts) {
-            enterExtendedPending();
-            scheduleNextPoll(EXTENDED_CHECKOUT_POLL_INTERVAL_MS);
-            return;
-          }
-
-          setSumupMessage(hasSeenAuthScreen.current ? t("topup.awaiting3ds") : t("topup.processingPayment"));
-          scheduleNextPoll(reason === "success" ? Math.min(8000, 1000 * 2 ** (attempt - 1)) : 2000);
-        } catch {
-          if (pollRun.current !== currentPollRun || state.stage !== "sumup") {
-            return;
-          }
-
-          attempt += 1;
-          if (attempt >= 5) {
-            enterExtendedPending();
-            scheduleNextPoll(EXTENDED_CHECKOUT_POLL_INTERVAL_MS);
-            return;
-          }
-
-          scheduleNextPoll(2000);
-        }
-      };
-
-      void poll();
+          }).unwrap(),
+        handleStatus: handleCheckoutStatus,
+        onWaiting: () =>
+          setSumupMessage(hasSeenAuthScreen.current ? t("topup.awaiting3ds") : t("topup.processingPayment")),
+        onDelayed: enterExtendedPending,
+        success: reason === "success",
+        delayed: startExtended,
+      });
     };
 
     hasSeenAuthScreen.current = false;
@@ -275,6 +229,8 @@ export const SharedTopUp: React.FC = () => {
   }, [
     state,
     token,
+    pollCheckout,
+    clearPoll,
     checkCheckout,
     reactI18n.language,
     t,
@@ -314,7 +270,9 @@ export const SharedTopUp: React.FC = () => {
       })
       .catch((error) => {
         console.error(error);
-        toast.error(isGroupTopupDisabledError(error) ? t("topup.shared.disabled") : t("topup.errorWhileCreatingCheckout"));
+        toast.error(
+          isGroupTopupDisabledError(error) ? t("topup.shared.disabled") : t("topup.errorWhileCreatingCheckout")
+        );
       })
       .finally(() => setSubmitting(false));
   };
@@ -338,7 +296,12 @@ export const SharedTopUp: React.FC = () => {
               {(formik) => (
                 <Form onSubmit={formik.handleSubmit}>
                   <Stack spacing={2}>
-                    <FormTextField name="contributor_name" label={t("topup.shared.name")} variant="outlined" formik={formik} />
+                    <FormTextField
+                      name="contributor_name"
+                      label={t("topup.shared.name")}
+                      variant="outlined"
+                      formik={formik}
+                    />
                     <FormCurrencyInput name="amount" label={t("topup.amount")} variant="outlined" formik={formik} />
                     {formik.isSubmitting && <LinearProgress />}
                     <Button type="submit" variant="contained" disabled={formik.isSubmitting}>
@@ -377,7 +340,10 @@ export const SharedTopUp: React.FC = () => {
     case "error":
       return (
         <PageContainer title={t("topup.shared.title")}>
-          <Alert severity="error" action={<Button onClick={() => dispatch({ type: "reset" })}>{t("topup.tryAgain")}</Button>}>
+          <Alert
+            severity="error"
+            action={<Button onClick={() => dispatch({ type: "reset" })}>{t("topup.tryAgain")}</Button>}
+          >
             <AlertTitle>{t("topup.error.title")}</AlertTitle>
             {state.message || t("topup.error.message")}
           </Alert>

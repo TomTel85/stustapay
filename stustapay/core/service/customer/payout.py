@@ -59,17 +59,16 @@ async def fetch_payout_run_with_stats(conn: Connection, node: Node, payout_run_i
     )
 
 
-async def get_number_of_payouts(conn: Connection, event_node_id: int, payout_run_id: int | None = None) -> int:
-    if payout_run_id is None:
-        return await conn.fetchval(
-            "select count(*) from customers_without_payout_run where node_id = $1", event_node_id
-        )
-    return await conn.fetchval(
-        "select count(*) from payout p join account a on p.customer_account_id = a.id "
-        "where p.payout_run_id = $1 and a.node_id = $2",
+async def _check_scheduled_balances(conn: Connection, payout_run_id: int) -> None:
+    # Runs prepared before the reservation trigger was installed may already be underfunded.
+    if await conn.fetchval(
+        "select exists(select from payout p join account a on a.id = p.customer_account_id "
+        "join payout_run r on r.id = p.payout_run_id left join user_tag t on t.id = a.user_tag_id "
+        "where r.id = $1 and not r.done and not r.revoked "
+        "and (t.uid is null or round(a.balance, 2) < round(p.amount + coalesce(p.donation, 0), 2)))",
         payout_run_id,
-        event_node_id,
-    )
+    ):
+        raise InvalidArgument("A scheduled account is missing its tag or has insufficient funds")
 
 
 async def get_customer_bank_data(conn: Connection, payout_run_id: int) -> list[Payout]:
@@ -179,8 +178,8 @@ class PayoutService(Service[Config]):
     async def get_pending_payout_detail(self, *, conn: Connection, node: Node) -> PendingPayoutDetail:
         return await conn.fetch_one(
             PendingPayoutDetail,
-            "select coalesce(sum(case when c.donate_all then 0.0 else greatest(0.0, c.balance - c.donation) end), 0) as total_payout_amount, "
-            "   coalesce(sum(case when c.donate_all then c.balance else least(c.balance, c.donation) end), 0) as total_donation_amount, "
+            "select coalesce(sum(c.payout_amount), 0) as total_payout_amount, "
+            "   coalesce(sum(c.donation_amount), 0) as total_donation_amount, "
             "   count(*) as n_payouts "
             "from customers_without_payout_run c where c.node_id = $1",
             node.id,
@@ -224,10 +223,11 @@ class PayoutService(Service[Config]):
         if sepa_config is None:
             raise InvalidArgument("SEPA payout is disabled for this event")
         csv_data = await conn.fetchval(
-            "select csv from payout_run where id = $1 and node_id = $2", payout_run_id, node.id
+            "select csv from payout_run where id = $1 and node_id = $2 and not revoked", payout_run_id, node.id
         )
         if csv_data is None:
             raise NotFound(element_type="payout_run", element_id=payout_run_id)
+        await _check_scheduled_balances(conn, payout_run_id)
         payouts = await get_customer_bank_data(conn=conn, payout_run_id=payout_run_id)
         if any(
             p.amount > 0 and p.iban and IBAN(p.iban).country_code not in sepa_config.allowed_country_codes
@@ -254,6 +254,9 @@ class PayoutService(Service[Config]):
         if sepa_config is None:
             raise InvalidArgument("SEPA payout is disabled for this event")
         payout_run = await fetch_payout_run(conn=conn, node=node, payout_run_id=payout_run_id)
+        if payout_run.revoked or payout_run.done:
+            raise InvalidArgument("Cannot generate a new SEPA file for a closed payout run")
+        await _check_scheduled_balances(conn, payout_run_id)
         payouts = await conn.fetch_many(
             Payout,
             "select * from payout_view "
@@ -297,13 +300,14 @@ class PayoutService(Service[Config]):
         if sepa_config is None:
             raise InvalidArgument("SEPA payout is disabled for this event")
         row = await conn.fetchrow(
-            "select id, sepa_xml from payout_run where id = $1 and node_id = $2", payout_run_id, node.id
+            "select id, sepa_xml from payout_run where id = $1 and node_id = $2 and not revoked", payout_run_id, node.id
         )
         if row is None:
             raise NotFound(element_id=payout_run_id, element_type="payout_run")
         if row["sepa_xml"] is None:
             raise InvalidArgument("SEPA xml has not been generated for this payout run yet")
 
+        await _check_scheduled_balances(conn, payout_run_id)
         payouts = await get_customer_bank_data(conn=conn, payout_run_id=payout_run_id)
         if any(
             p.amount > 0 and p.iban and IBAN(p.iban).country_code not in sepa_config.allowed_country_codes
@@ -324,6 +328,8 @@ class PayoutService(Service[Config]):
 
         if payout_run.revoked:
             raise InvalidArgument("Payout run has been revoked")
+
+        await _check_scheduled_balances(conn, payout_run_id)
 
         await conn.execute(
             "update payout_run set done = true, set_done_at = now(), set_done_by = $2 where id = $1",
@@ -435,29 +441,6 @@ class PayoutService(Service[Config]):
         if max_num_payouts <= 0:
             raise InvalidArgument("Max num of payouts cannot be less than zero.")
 
-        max_num_payouts = min(event_settings.sepa_max_num_payouts_in_run, max_num_payouts)
-
-        # check before if the number of payouts is larger than zero
-        number_of_payouts = await conn.fetchval(
-            "select count(*) from ( "
-            "   select "
-            "       customer_account_id, "
-            "       sum(case when donate_all then 0.0 else greatest(0.0, balance - donation) end) over (order by customer_account_id rows between unbounded preceding and current row) as running_total "
-            "   from customers_without_payout_run p where p.node_id = $2 and p.payout_export and round(p.balance, 2) > 0 "
-            "   and (p.donate_all or p.donation >= p.balance or upper(left(replace(p.iban, ' ', ''), 2)) = any($3::text[])) "
-            "   order by customer_account_id "
-            ") as agr "
-            "where running_total <= $1",
-            max_payout_sum,
-            node.event_node_id,
-            event_settings.sepa_allowed_country_codes,
-        )
-        if number_of_payouts == 0:
-            raise InvalidArgument(
-                "Payout run would have zero payouts. "
-                "Either no customer has provided bank info or max payout sum is too low."
-            )
-
         payout_run_id = await conn.fetchval(
             "insert into payout_run (node_id, created_at, created_by) values ($1, now(), $2) returning id",
             node.event_node_id,
@@ -466,31 +449,14 @@ class PayoutService(Service[Config]):
 
         # set the new payout_run_id for all customers that have no payout assigned yet.
         # the customer record is created when people save their bank data to request a payout.
-        await conn.fetchval(
+        inserted = await conn.fetchval(
             "with scheduled_payouts as ("
             "    insert into payout (customer_account_id, iban, account_name, email, amount, donation, payout_run_id) "
-            "    select "
-            "        c.id, "
-            "        c.iban, "
-            "        c.account_name, "
-            "        c.email, "
-            "        case when c.donate_all then 0.0 else greatest(0.0, c.balance - c.donation) end, "
-            "        case when c.donate_all then c.balance else least(c.balance, c.donation) end, "
-            "        $1 "
-            "    from customer c "
-            "    where c.customer_account_id in ( "
-            "        select customer_account_id from ( "
-            "           select "
-            "               customer_account_id, "
-            "               count(*) over (order by customer_account_id rows between unbounded preceding and current row) as index, "
-            "               sum(case when donate_all then 0.0 else greatest(0.0, balance - donation) end) over (order by customer_account_id rows between unbounded preceding and current row) as running_total "
-            "           from customers_without_payout_run p "
-            "           where p.node_id = $3 and p.payout_export and round(p.balance, 2) > 0 "
-            "           and (p.donate_all or p.donation >= p.balance or upper(left(replace(p.iban, ' ', ''), 2)) = any($5::text[])) "
-            "           order by customer_account_id "
-            "        ) as agr where running_total <= $2 and index <= $4 "
-            "    )"
-            "   order by customer_account_id "
+            "    select customer_account_id, iban, account_name, email, payout_amount, donation_amount, $1 "
+            "    from (select eligible.*, sum(payout_amount) over (order by customer_account_id) as running_total "
+            "          from (select * from customers_without_payout_run where node_id = $3 "
+            "              order by customer_account_id limit $4) eligible) ranked "
+            "    where running_total <= $2 order by customer_account_id "
             "   returning 1"
             ")"
             "select count(*) from scheduled_payouts",
@@ -498,9 +464,10 @@ class PayoutService(Service[Config]):
             max_payout_sum,
             node.event_node_id,
             max_num_payouts,
-            event_settings.sepa_allowed_country_codes,
         )
-        payouts = await conn.fetch_many(Payout, "select * from payout_view where payout_run_id = $1", payout_run_id)
+        if not inserted:
+            raise InvalidArgument("Payout run would have zero payouts. Check bank data and the maximum payout sum.")
+        payouts = await get_customer_bank_data(conn, payout_run_id)
         csv_content = dump_payout_run_as_csv(payouts, event_settings.sepa_config, event_settings.currency_identifier)
         await conn.execute("update payout_run set csv = $1 where id = $2", csv_content, payout_run_id)
 

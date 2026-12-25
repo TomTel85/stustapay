@@ -241,7 +241,7 @@ async def test_swap_customer_tag_without_existing_target_account(
     )
 
     account = await account_service.get_account(
-        token=event_admin_token, node_id=event_node.id, account_id=target_account_id or source_account_id
+        token=event_admin_token, node_id=event_node.id, account_id=source_account_id
     )
     source_tag_blocked = await db_connection.fetchval(
         "select account_creation_blocked from user_tag where id = $1",
@@ -253,8 +253,11 @@ async def test_swap_customer_tag_without_existing_target_account(
     assert not await db_connection.fetchval(
         "select exists(select from customer_push_device where session_id = $1)", session_id
     )
-    assert result.customer_account_id == (target_account_id or source_account_id)
-    assert result.used_existing_target_account is existing_target
+    assert result.customer_account_id == source_account_id
+    assert not result.used_existing_target_account
+    assert account.balance == 4.50 and account.vouchers == 2
+    if existing_target:
+        assert await db_connection.fetchval("select user_tag_id from account where id=$1", target_account_id) is None
     assert account.user_tag_id == target_tag.id
     assert account.user_tag_uid == target_tag.uid
     assert source_tag_blocked is True

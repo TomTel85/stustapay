@@ -248,6 +248,7 @@ async def test_offline_reused_sequence_for_distinct_sales_requires_clarification
         OfflineBookingStatus.booked,
         OfflineBookingStatus.clarification_required,
     ]
+    assert results.results[0].sale.booked_at == snapshot.server_time
     assert "sequence" in results.results[1].message
     assert await db_connection.fetchval(
         "select balance from account where id=$1", customer.account_id

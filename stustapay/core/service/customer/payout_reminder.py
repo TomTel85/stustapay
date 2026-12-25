@@ -111,12 +111,9 @@ class PayoutReminderService(Service[Config]):
                 "update event set payout_reminder_next_check_at = $2 where id = $1", event["event_id"], next_check
             )
             pending = await conn.fetchrow(
-                "select coalesce(sum(case when c.donate_all then 0 "
-                "else greatest(0, c.balance - c.donation) end), 0) as total_payout_amount, "
-                "coalesce(sum(case when c.donate_all then c.balance "
-                "else least(c.balance, c.donation) end), 0) as total_donation_amount, "
-                "count(*) as n_payouts "
-                "from customers_without_payout_run c where c.node_id = $1 and c.payout_export",
+                "select coalesce(sum(payout_amount), 0) as total_payout_amount, "
+                "coalesce(sum(donation_amount), 0) as total_donation_amount, count(*) as n_payouts "
+                "from customers_without_payout_run where node_id = $1",
                 event["node_id"],
             )
             if pending["total_payout_amount"] <= 0:

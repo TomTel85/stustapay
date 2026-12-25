@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from collections.abc import AsyncIterator
 from datetime import datetime
 
 import aiohttp
@@ -28,7 +29,7 @@ class _PretixErrorFormat(BaseModel):
 
 
 class PretixListApiResponse(BaseModel):
-    count: int
+    next: str | None = None
     results: list[dict]
 
 
@@ -42,7 +43,6 @@ class PretixOrderPosition(BaseModel):
 class PretixOrder(BaseModel):
     code: str
     event: str
-    email: str
     positions: list[PretixOrderPosition]
     datetime: datetime
 
@@ -79,13 +79,16 @@ class PretixApi:
                     raise e
                 raise PretixError("Pretix API returned an unknown error") from e
 
-    async def fetch_orders(self) -> list[PretixOrder]:
-        resp = await self._get(f"{self.base_url}/orders")
-        validated_resp = PretixListApiResponse.model_validate(resp)
-        orders = []
-        for item in validated_resp.results:
-            orders.append(PretixOrder.model_validate(item))
-        return orders
+    async def fetch_orders(self) -> AsyncIterator[PretixOrder]:
+        page = 1
+        while True:
+            resp = await self._get(f"{self.base_url}/orders/", {"page": page, "status": "p"})
+            batch = PretixListApiResponse.model_validate(resp)
+            for item in batch.results:
+                yield PretixOrder.model_validate(item)
+            if not batch.next:
+                return
+            page += 1
 
 
 class PretixTicketProvider(TicketProvider):
@@ -108,8 +111,7 @@ class PretixTicketProvider(TicketProvider):
             event=event_settings.pretix_event,
         )
         pretix_ticket_product_ids = event_settings.pretix_ticket_ids
-        orders = await api.fetch_orders()
-        for order in orders:
+        async for order in api.fetch_orders():
             self.logger.debug(f"Importing ticket from pretix order {order.code}")
             async with conn.transaction(isolation="serializable"):
                 for position in order.positions:
@@ -128,19 +130,23 @@ class PretixTicketProvider(TicketProvider):
             )
             return
 
-        self.logger.info("Staring periodic job to synchronize pretix tickets")
+        self.logger.info("Starting periodic job to synchronize pretix tickets")
         while True:
-            await asyncio.sleep(self.config.core.pretix_synchronization_interval.seconds)
+            await asyncio.sleep(self.config.core.pretix_synchronization_interval.total_seconds())
+            try:
+                await self.synchronize_events()
+            except Exception:
+                self.logger.exception("Could not load Pretix events")
+
+    async def synchronize_events(self):
+        rows = await self.db_pool.fetch(
+            "select n.id from node n join event e on n.event_id = e.id where e.pretix_presale_enabled"
+        )
+        for row in rows:
             try:
                 async with self.db_pool.acquire() as conn:
-                    relevant_node_ids = await conn.fetchval(
-                        "select array_agg(n.id) from node n join event e on n.event_id = e.id where e.pretix_presale_enabled"
-                    )
-
-                    for relevant_node_id in relevant_node_ids:
-                        node = await fetch_node(conn=conn, node_id=relevant_node_id)
-                        assert node is not None
-                        self.logger.debug(f"Synchronizing pretix tickets for event {node.name}")
+                    node = await fetch_node(conn=conn, node_id=row["id"])
+                    if node is not None:
                         await self._synchronize_tickets_for_node(conn=conn, node=node)
             except Exception:
-                self.logger.exception("process pending orders threw an error")
+                self.logger.exception("Pretix synchronization failed for node %s", row["id"])

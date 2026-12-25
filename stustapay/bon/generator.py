@@ -36,13 +36,11 @@ class GeneratorWorker:
         db = get_database(self.config.database)
         self.pool = await db.create_pool()
 
-        # initial processing of pending bons
-        await self.cleanup_pending_bons()
-
-        self.db_hook = DatabaseHook(self.pool, "bon", self.handle_hook, hook_timeout=30)
+        self.db_hook = DatabaseHook(self.pool, "bon", self.handle_hook, initial_run=True, hook_timeout=30)
 
         self.tasks = [
             asyncio.create_task(self.db_hook.run()),
+            asyncio.create_task(self.retry_pending_bons()),
             asyncio.create_task(run_healthcheck(db, service_name="bon")),
         ]
 
@@ -54,10 +52,14 @@ class GeneratorWorker:
         except asyncio.CancelledError:
             pass
 
+    async def retry_pending_bons(self):
+        while True:
+            await asyncio.sleep(30)
+            await self.handle_hook(None)
+
     async def cleanup_pending_bons(self):
-        self.logger.info("Generating not generated bons")
         missing_bons = await self.pool.fetch(
-            "select bon.id, o.uuid "
+            "select bon.id "
             "from bon "
             "join ordr o on bon.id = o.id "
             "join till t on o.till_id = t.id "
@@ -65,18 +67,18 @@ class GeneratorWorker:
             "where generated_at is null and not n.read_only",
         )
         for row in missing_bons:
-            await self.process_bon(order_id=row["id"])
-
-        self.logger.info("Finished generating left-over bons")
+            try:
+                await self.process_bon(order_id=row["id"])
+            except Exception:
+                self.logger.exception("Cannot generate receipt %s, will retry", row["id"])
 
     async def handle_hook(self, payload):
         self.logger.debug(f"Received hook with payload {payload}")
         try:
-            decoded = json.loads(payload)
-            bon_id = decoded["bon_id"]
-            bon_exists = await self.pool.fetchval("select exists (select from ordr where id = $1)", bon_id)
-            assert bon_exists is not None
-            await self.process_bon(order_id=bon_id)
+            if payload is None:
+                await self.cleanup_pending_bons()
+            else:
+                await self.process_bon(order_id=json.loads(payload)["bon_id"])
         except json.JSONDecodeError as e:
             self.logger.error(f"Error while trying to decode database payload for bon notification: {e}")
         except PostgresError as e:
@@ -105,7 +107,7 @@ class GeneratorWorker:
         async with self.pool.acquire() as conn:
             async with conn.transaction(isolation="serializable"):
                 await conn.execute(
-                    "update bon set bon_json = $2, generated_at = now() where id = $1",
+                    "update bon set bon_json = $2, generated_at = now() where id = $1 and generated_at is null",
                     order_id,
                     bon_json.model_dump_json(),
                 )
