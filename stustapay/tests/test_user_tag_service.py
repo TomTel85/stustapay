@@ -69,9 +69,7 @@ async def test_count_tags_without_accounts(
 ):
     """Test counting tags without accounts."""
     # Initially, there should be some tags without accounts (from fixtures)
-    initial_count = await user_tag_service.count_tags_without_accounts(
-        token=event_admin_token, node_id=event_node.id
-    )
+    initial_count = await user_tag_service.count_tags_without_accounts(token=event_admin_token, node_id=event_node.id)
 
     # Create a new tag without an account
     tag1 = await create_random_user_tag()
@@ -173,12 +171,8 @@ async def test_create_accounts_for_tags_specific_ids(
     assert account_count_after_tag1 == 1
 
     # Verify tag2 and tag3 still don't have accounts
-    account_count_tag2 = await db_connection.fetchval(
-        "select count(*) from account where user_tag_id = $1", tag2.id
-    )
-    account_count_tag3 = await db_connection.fetchval(
-        "select count(*) from account where user_tag_id = $1", tag3.id
-    )
+    account_count_tag2 = await db_connection.fetchval("select count(*) from account where user_tag_id = $1", tag2.id)
+    account_count_tag3 = await db_connection.fetchval("select count(*) from account where user_tag_id = $1", tag3.id)
     assert account_count_tag2 == 0
     assert account_count_tag3 == 0
 
@@ -257,8 +251,12 @@ async def test_create_accounts_for_tags_ignores_blocked_tags(
         user_tag_ids=[allowed_tag.id, blocked_tag.id],
     )
 
-    allowed_account_count = await db_connection.fetchval("select count(*) from account where user_tag_id = $1", allowed_tag.id)
-    blocked_account_count = await db_connection.fetchval("select count(*) from account where user_tag_id = $1", blocked_tag.id)
+    allowed_account_count = await db_connection.fetchval(
+        "select count(*) from account where user_tag_id = $1", allowed_tag.id
+    )
+    blocked_account_count = await db_connection.fetchval(
+        "select count(*) from account where user_tag_id = $1", blocked_tag.id
+    )
 
     assert count >= 1
     assert result["created"] == 1
@@ -427,9 +425,7 @@ async def test_create_user_tags_with_hex_uid(
         )
 
         # Create the tag
-        await user_tag_service.create_user_tags(
-            token=event_admin_token, node_id=event_node.id, new_user_tags=[new_tag]
-        )
+        await user_tag_service.create_user_tags(token=event_admin_token, node_id=event_node.id, new_user_tags=[new_tag])
 
         # Verify the tag was created with correct UID
         created_tag = await db_connection.fetchrow(

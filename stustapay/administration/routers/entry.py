@@ -43,9 +43,7 @@ async def create_entry_area(
 
 
 @router.get("/areas/{area_id}", response_model=EntryArea)
-async def get_entry_area(
-    token: CurrentAuthToken, entry_service: ContextEntryService, node_id: int, area_id: int
-):
+async def get_entry_area(token: CurrentAuthToken, entry_service: ContextEntryService, node_id: int, area_id: int):
     area = await entry_service.get_entry_area(token=token, node_id=node_id, area_id=area_id)
     if area is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
@@ -60,9 +58,7 @@ async def update_entry_area(
 
 
 @router.delete("/areas/{area_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_entry_area(
-    token: CurrentAuthToken, entry_service: ContextEntryService, node_id: int, area_id: int
-):
+async def delete_entry_area(token: CurrentAuthToken, entry_service: ContextEntryService, node_id: int, area_id: int):
     deleted = await entry_service.delete_entry_area(token=token, node_id=node_id, area_id=area_id)
     if not deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
@@ -166,9 +162,7 @@ async def create_entry_group(
 
 
 @router.get("/groups/{group_id}", response_model=EntryGroup)
-async def get_entry_group(
-    token: CurrentAuthToken, entry_service: ContextEntryService, node_id: int, group_id: int
-):
+async def get_entry_group(token: CurrentAuthToken, entry_service: ContextEntryService, node_id: int, group_id: int):
     group = await entry_service.get_entry_group(token=token, node_id=node_id, group_id=group_id)
     if group is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
@@ -183,9 +177,7 @@ async def update_entry_group(
 
 
 @router.delete("/groups/{group_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_entry_group(
-    token: CurrentAuthToken, entry_service: ContextEntryService, node_id: int, group_id: int
-):
+async def delete_entry_group(token: CurrentAuthToken, entry_service: ContextEntryService, node_id: int, group_id: int):
     deleted = await entry_service.delete_entry_group(token=token, node_id=node_id, group_id=group_id)
     if not deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)

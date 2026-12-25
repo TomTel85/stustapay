@@ -97,7 +97,9 @@ async def fetch_visible_node_ids_for_user(
             visible_node_ids.update(scope_node.parent_ids)
         return visible_node_ids
 
-    assigned_paths = await fetch_direct_role_assignment_paths_in_subtree(conn=conn, user_id=user_id, scope_node=scope_node)
+    assigned_paths = await fetch_direct_role_assignment_paths_in_subtree(
+        conn=conn, user_id=user_id, scope_node=scope_node
+    )
     if len(assigned_paths) == 0:
         return set(scope_node.parent_ids + [scope_node.id]) if include_ancestor_context else set()
     subtree_nodes = await conn.fetch_many(

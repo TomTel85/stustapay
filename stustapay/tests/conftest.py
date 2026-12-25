@@ -103,6 +103,8 @@ TEST_CONFIG = Config(
     ),
     database=get_test_db_config(),
 )
+
+
 @pytest.fixture(scope="session")
 def config() -> Config:
     return TEST_CONFIG
@@ -293,9 +295,7 @@ async def user_tag_service(
 
 
 @pytest.fixture(scope="session")
-async def entry_service(
-    setup_test_db_pool: asyncpg.Pool, config: Config, auth_service: AuthService
-) -> EntryService:
+async def entry_service(setup_test_db_pool: asyncpg.Pool, config: Config, auth_service: AuthService) -> EntryService:
     return EntryService(db_pool=setup_test_db_pool, config=config, auth_service=auth_service)
 
 
@@ -559,11 +559,13 @@ async def till_profile(
 @pytest.fixture
 async def terminal(terminal_service: TerminalService, event_admin_token: str, event_node: Node) -> Terminal:
     return await terminal_service.create_terminal(
-        token=event_admin_token, node_id=event_node.id, terminal=NewTerminal(
+        token=event_admin_token,
+        node_id=event_node.id,
+        terminal=NewTerminal(
             login_mode=TerminalLoginMode.personal,
             name="Test Terminal",
             description="",
-        )
+        ),
     )
 
 

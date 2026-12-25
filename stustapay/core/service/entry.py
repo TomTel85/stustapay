@@ -153,7 +153,9 @@ class EntryService(Service[Config]):
     @with_db_transaction
     @requires_node(event_only=True, object_types=[ObjectType.entry_group])
     @requires_user([Privilege.entry_management])
-    async def update_entry_group(self, *, conn: Connection, node: Node, group_id: int, group: NewEntryGroup) -> EntryGroup:
+    async def update_entry_group(
+        self, *, conn: Connection, node: Node, group_id: int, group: NewEntryGroup
+    ) -> EntryGroup:
         updated = await conn.fetchval(
             "update entry_group set name = $1, description = $2 where id = $3 and node_id = $4 returning id",
             group.name,
@@ -177,7 +179,9 @@ class EntryService(Service[Config]):
     @with_db_transaction(read_only=True)
     @requires_node(event_only=True, object_types=[ObjectType.entry_area])
     @requires_user([Privilege.entry_management])
-    async def list_entry_area_groups(self, *, conn: Connection, node: Node, area_id: int) -> list[EntryAreaGroupWithGroup]:
+    async def list_entry_area_groups(
+        self, *, conn: Connection, node: Node, area_id: int
+    ) -> list[EntryAreaGroupWithGroup]:
         area = await _fetch_entry_area(conn=conn, node=node, area_id=area_id)
         if area is None:
             raise NotFound(element_type="entry_area", element_id=area_id)
@@ -507,9 +511,7 @@ class EntryService(Service[Config]):
 
     @with_db_transaction
     @requires_terminal(requires_till=False)
-    async def scan_entry(
-        self, *, conn: Connection, current_terminal: CurrentTerminal, tag_uid: int
-    ) -> EntryScanResult:
+    async def scan_entry(self, *, conn: Connection, current_terminal: CurrentTerminal, tag_uid: int) -> EntryScanResult:
         scanned_at = datetime.now(timezone.utc)
         if current_terminal.mode not in (TerminalMode.entry, TerminalMode.exit):
             return EntryScanResult(
@@ -789,7 +791,9 @@ class EntryService(Service[Config]):
             scanned_at=scanned_at,
         )
 
-    async def _fetch_entry_scan_logs(self, conn: Connection, node: Node, query: EntryScanLogQuery) -> list[EntryScanLog]:
+    async def _fetch_entry_scan_logs(
+        self, conn: Connection, node: Node, query: EntryScanLogQuery
+    ) -> list[EntryScanLog]:
         conditions = ["l.node_id = any($1)"]
         params: list[object] = [node.ids_to_root]
         param_index = 2
@@ -842,9 +846,7 @@ class EntryService(Service[Config]):
     @with_db_transaction(read_only=True)
     @requires_node(event_only=True, object_types=[ObjectType.entry_area])
     @requires_user([Privilege.entry_management])
-    async def export_entry_scan_logs(
-        self, *, conn: Connection, node: Node, query: EntryScanLogQuery
-    ) -> str:
+    async def export_entry_scan_logs(self, *, conn: Connection, node: Node, query: EntryScanLogQuery) -> str:
         logs = await self._fetch_entry_scan_logs(conn=conn, node=node, query=query)
         output = io.StringIO()
         writer = csv.writer(output)

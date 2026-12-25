@@ -163,9 +163,7 @@ async def invite_user(
     mail_service: ContextMailService,
     node_id: int,
 ):
-    return await user_service.invite_user(
-        token=token, user_id=user_id, node_id=node_id, mail_service=mail_service
-    )
+    return await user_service.invite_user(token=token, user_id=user_id, node_id=node_id, mail_service=mail_service)
 
 
 @user_role_router.get("", response_model=NormalizedList[UserRole, int])

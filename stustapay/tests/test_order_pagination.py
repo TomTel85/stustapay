@@ -176,18 +176,18 @@ async def _create_sale_order(
         cashier_id=cashier.id,
         till_id=till_id,
         line_items=[
-          NewLineItem(
-              quantity=1,
-              product_id=product.id,
-              product_price=product.price,
-              tax_rate_id=product.tax_rate_id,
-          )
+            NewLineItem(
+                quantity=1,
+                product_id=product.id,
+                product_price=product.price,
+                tax_rate_id=product.tax_rate_id,
+            )
         ],
         bookings={
-          BookingIdentifier(
-              source_account_id=get_source_account(OrderType.sale, customer_account_id),
-              target_account_id=get_target_account(OrderType.sale, product, sale_exit_acc.id),
-          ): product.price or 0
+            BookingIdentifier(
+                source_account_id=get_source_account(OrderType.sale, customer_account_id),
+                target_account_id=get_target_account(OrderType.sale, product, sale_exit_acc.id),
+            ): product.price or 0
         },
         customer_account_id=customer_account_id,
     )
@@ -700,11 +700,14 @@ async def test_order_reads_are_scoped_to_current_event(
         create_random_user_tag=create_random_user_tag,
     )
 
-    assert await db_connection.fetch(
-        "select id from order_value_prefiltered(array[$1]::bigint[], $2)",
-        other_order_id,
-        event_node.event_node_id,
-    ) == []
+    assert (
+        await db_connection.fetch(
+            "select id from order_value_prefiltered(array[$1]::bigint[], $2)",
+            other_order_id,
+            event_node.event_node_id,
+        )
+        == []
+    )
     assert [
         row["id"]
         for row in await db_connection.fetch(

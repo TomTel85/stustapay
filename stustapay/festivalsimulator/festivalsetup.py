@@ -60,51 +60,33 @@ class FestivalSetup:
 
         # Start administration API
         admin_api = AdminApi(config=self.config)
-        tasks.append(
-            asyncio.create_task(
-                self._run_service_with_error_handling("administration-api", admin_api.run())
-            )
-        )
+        tasks.append(asyncio.create_task(self._run_service_with_error_handling("administration-api", admin_api.run())))
 
         # Start terminal API
         terminal_api = TerminalApi(config=self.config)
         tasks.append(
-            asyncio.create_task(
-                self._run_service_with_error_handling("terminalserver-api", terminal_api.run())
-            )
+            asyncio.create_task(self._run_service_with_error_handling("terminalserver-api", terminal_api.run()))
         )
 
         # Start customer portal API
         customer_api = CustomerApi(config=self.config)
         tasks.append(
-            asyncio.create_task(
-                self._run_service_with_error_handling("customerportal-api", customer_api.run())
-            )
+            asyncio.create_task(self._run_service_with_error_handling("customerportal-api", customer_api.run()))
         )
 
         # Start bon generator if enabled
         if not self.no_bon:
             bon_generator = GeneratorWorker(config=self.config)
             tasks.append(
-                asyncio.create_task(
-                    self._run_service_with_error_handling("bon-generator", bon_generator.run())
-                )
+                asyncio.create_task(self._run_service_with_error_handling("bon-generator", bon_generator.run()))
             )
 
         # Start TSE services if enabled
         if not self.no_tse:
             processor = SignatureProcessor(config=self.config)
-            tasks.append(
-                asyncio.create_task(
-                    self._run_service_with_error_handling("tse-processor", processor.run())
-                )
-            )
+            tasks.append(asyncio.create_task(self._run_service_with_error_handling("tse-processor", processor.run())))
             simulator = TseSimulator(fast=True)
-            tasks.append(
-                asyncio.create_task(
-                    self._run_service_with_error_handling("tse-simulator", simulator.run())
-                )
-            )
+            tasks.append(asyncio.create_task(self._run_service_with_error_handling("tse-simulator", simulator.run())))
 
         self.tasks = tasks
 
@@ -132,8 +114,7 @@ class FestivalSetup:
 
             if failed_services:
                 self.logger.warning(
-                    f"Some services failed to start: {', '.join(failed_services)}. "
-                    "Other services may still be running."
+                    f"Some services failed to start: {', '.join(failed_services)}. Other services may still be running."
                 )
         except asyncio.CancelledError:
             self.logger.info("Shutting down services...")

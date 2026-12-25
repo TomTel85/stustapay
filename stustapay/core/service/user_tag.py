@@ -250,7 +250,13 @@ class UserTagService(Service[Config]):
     @requires_node(event_only=True)
     @requires_user([Privilege.node_administration])
     async def update_user_tag_vip_status(
-        self, *, conn: Connection, node: Node, current_user: CurrentUser, user_tag_id: int, is_vip: bool  # pylint: disable=unused-argument
+        self,
+        *,
+        conn: Connection,
+        node: Node,
+        current_user: CurrentUser,
+        user_tag_id: int,
+        is_vip: bool,  # pylint: disable=unused-argument
     ) -> UserTagDetail:
         # TODO: TREE visibility
         ret = await conn.fetchval("update user_tag set is_vip = $1 where id = $2 returning id", is_vip, user_tag_id)

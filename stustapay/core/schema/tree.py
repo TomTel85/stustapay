@@ -174,6 +174,7 @@ class RestrictedEventSettings(_BaseEvent, _RestrictedEventMetadata):
     sumup_legacy_api_key_configured: bool = False
     sumup_legacy_oauth_configured: bool = False
 
+
 class ObjectType(enum.Enum):
     user = "user"
     product = "product"

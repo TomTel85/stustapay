@@ -37,13 +37,15 @@ from stustapay.terminalserver.router import (
 
 
 def get_server(config: Config):
-    server = ensure_agpl_license_url(Server(
-        title="TeamFestlichPay Terminal API",
-        config=config.terminalserver,
-        license_name="AGPL-3.0",
-        version=__version__,
-        cors=True,
-    ))
+    server = ensure_agpl_license_url(
+        Server(
+            title="TeamFestlichPay Terminal API",
+            config=config.terminalserver,
+            license_name="AGPL-3.0",
+            version=__version__,
+            cors=True,
+        )
+    )
 
     # endpoints available in the terminal server.
     server.api.add_exception_handler(CardPaymentPending, try_again_later_exception_handler)

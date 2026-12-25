@@ -96,12 +96,16 @@ class SubtreeNodeQuery(BaseModel):
 
 
 class EventQuery(BaseModel):
-    name_query: str | None = Field(default=None, description="Optional case-insensitive substring filter for event names.")
+    name_query: str | None = Field(
+        default=None, description="Optional case-insensitive substring filter for event names."
+    )
 
 
 class NodeChildrenQuery(BaseModel):
     parent_node_id: int = Field(..., description="ID of the parent node whose direct children should be listed.")
-    name_query: str | None = Field(default=None, description="Optional case-insensitive substring filter for child node names.")
+    name_query: str | None = Field(
+        default=None, description="Optional case-insensitive substring filter for child node names."
+    )
 
 
 def _find_node_in_tree(root: NodeSeenByUser, node_id: int) -> NodeSeenByUser | None:
@@ -126,7 +130,6 @@ def _flatten_subtree(node: NodeSeenByUser) -> list[NodeSeenByUser]:
     for child in node.children:
         nodes.extend(_flatten_subtree(child))
     return nodes
-
 
 
 router = APIRouter(
@@ -305,9 +308,7 @@ async def create_product_llm(
     token: CurrentAuthToken,
     product_service: ContextProductService,
 ):
-    return await product_service.create_product(
-        token=token, product=payload.product, node_id=payload.node_id
-    )
+    return await product_service.create_product(token=token, product=payload.product, node_id=payload.node_id)
 
 
 @router.post("/cash-registers", response_model=CashRegister)
@@ -382,9 +383,7 @@ async def create_till_profile_llm(
     token: CurrentAuthToken,
     till_service: ContextTillService,
 ):
-    return await till_service.profile.create_profile(
-        token=token, profile=payload.till_profile, node_id=payload.node_id
-    )
+    return await till_service.profile.create_profile(token=token, profile=payload.till_profile, node_id=payload.node_id)
 
 
 @router.post("/terminals", response_model=Terminal)
@@ -439,9 +438,7 @@ async def list_tax_rates_llm(token: CurrentAuthToken, tax_service: ContextTaxRat
 
 
 @router.get("/events", response_model=list[EventSummary])
-async def list_events_llm(
-    token: CurrentAuthToken, tree_service: ContextTreeService, name_query: str | None = None
-):
+async def list_events_llm(token: CurrentAuthToken, tree_service: ContextTreeService, name_query: str | None = None):
     return await tree_service.search_events(token=token, name_query=name_query)
 
 

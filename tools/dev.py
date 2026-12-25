@@ -143,8 +143,7 @@ def run_processes(processes: List[ProcessSpec]) -> int:
                     if ret != 0:
                         exit_code = ret
                         print(
-                            f"[dev] process {proc.args} exited with code {ret}, "
-                            "stopping all others.",
+                            f"[dev] process {proc.args} exited with code {ret}, stopping all others.",
                             file=sys.stderr,
                         )
                     procs.remove(proc)
@@ -246,4 +245,3 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

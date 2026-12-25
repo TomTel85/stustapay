@@ -7,7 +7,9 @@ from stustapay.core.schema.language import Language
 
 SUPPORTED_EMAIL_LANGUAGES = (Language.de_DE, Language.en_US)
 INVITATION_TEMPLATE_FIELDS = ("subject", "text_body", "html_body")
-TEAMFESTLICHPAY_LOGO_URL = "https://www.teamfestlichpay.de/fileadmin/user_upload/images/logos/logo_teamfestlichpay_tfpay.png"
+TEAMFESTLICHPAY_LOGO_URL = (
+    "https://www.teamfestlichpay.de/fileadmin/user_upload/images/logos/logo_teamfestlichpay_tfpay.png"
+)
 INVITATION_SECTION_LABELS = {
     Language.de_DE: "Deutsch",
     Language.en_US: "English",

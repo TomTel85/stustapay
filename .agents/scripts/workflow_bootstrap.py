@@ -164,9 +164,17 @@ def render_stage_text(stage: str, report: BootstrapReport) -> str:
         [
             f"Contract sync required: {'yes' if surface_report['requires_contract_sync'] else 'no'}",
             "Commands:",
-            *[f"- {command}" for command in _render_list(checks_report["commands"], "No automated verification commands identified yet.")],
+            *[
+                f"- {command}"
+                for command in _render_list(
+                    checks_report["commands"], "No automated verification commands identified yet."
+                )
+            ],
             "Manual checks:",
-            *[f"- {item}" for item in _render_list(checks_report["manual_checks"], "No manual follow-up identified yet.")],
+            *[
+                f"- {item}"
+                for item in _render_list(checks_report["manual_checks"], "No manual follow-up identified yet.")
+            ],
         ]
     )
 
@@ -206,7 +214,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--stage", choices=tuple(STAGE_TO_STATE_FILE), required=True)
     add_path_arguments(parser)
     parser.add_argument("--output", choices=("text", "json", "markdown"), default="text")
-    parser.add_argument("--write-state", action="store_true", help="Write the rendered scaffold to the matching .agents/state file.")
+    parser.add_argument(
+        "--write-state", action="store_true", help="Write the rendered scaffold to the matching .agents/state file."
+    )
     return parser.parse_args(argv)
 
 

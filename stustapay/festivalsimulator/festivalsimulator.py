@@ -691,7 +691,9 @@ class Simulator:
         )
         self.admin_token = await self.login_admin()
         self.admin_headers = {"Authorization": f"Bearer {self.admin_token}"}
-        self.n_tills_total = await self.db_pool.fetchval("select count(*) from till where node_id = $1", self.event_node_id)
+        self.n_tills_total = await self.db_pool.fetchval(
+            "select count(*) from till where node_id = $1", self.event_node_id
+        )
         self.admin_terminals = await self._prepare_admin_terminals()
 
         await self.update_unused_cashiers()

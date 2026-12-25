@@ -210,9 +210,7 @@ class HeadwindClient:
                             type(data).__name__,
                             _safe_json_keys(data),
                         )
-                        raise HeadwindError(
-                            "Headwind JWT login response did not contain a token"
-                        )
+                        raise HeadwindError("Headwind JWT login response did not contain a token")
                     globals()["_JWT_TOKEN"] = token
                     logger.info("Headwind JWT login succeeded")
         except asyncio.TimeoutError as exc:
@@ -357,7 +355,7 @@ class HeadwindClient:
             numeric_id = int(device_id)
         except (ValueError, TypeError):
             numeric_id = device_id
-        
+
         # Search for the device using the search endpoint
         response = await self._request(
             "POST",
@@ -367,9 +365,9 @@ class HeadwindClient:
                 "pageNum": 1,
             },
         )
-        
+
         devices = self._extract_device_list(response)
-        
+
         # Find the device with matching ID
         for device in devices:
             device_id_value = device.get("id")
@@ -381,7 +379,7 @@ class HeadwindClient:
             except (ValueError, TypeError):
                 if str(device_id_value) == str(numeric_id):
                     return device
-        
+
         return None
 
     async def update_device_custom_attributes(
@@ -394,32 +392,32 @@ class HeadwindClient:
     ) -> Any:
         """
         Update custom attributes (CUSTOM1, CUSTOM2, CUSTOM3) for a device.
-        
+
         These custom attributes can be used as placeholders in application settings
         configured in Headwind web UI (e.g., using %CUSTOM1%, %CUSTOM2%).
-        
+
         This method fetches the full device object first, then updates only the custom
         attributes, as Headwind MDM requires the complete device object for updates.
-        
+
         Args:
             device_id: The device ID (will be converted to int if possible)
             custom1: Value for CUSTOM1 placeholder
             custom2: Value for CUSTOM2 placeholder
             custom3: Value for CUSTOM3 placeholder
         """
-        
+
         # Convert to int if it's a string that looks like a number
         numeric_id: int | str
         try:
             numeric_id = int(device_id)
         except (ValueError, TypeError):
             numeric_id = device_id
-        
+
         # Fetch the full device object
         device = await self.get_device_by_id(numeric_id)
         if device is None:
             raise HeadwindError(f"Device with ID {numeric_id} not found")
-        
+
         # Update only the custom attributes
         if custom1 is not None:
             device["custom1"] = custom1
@@ -427,15 +425,15 @@ class HeadwindClient:
             device["custom2"] = custom2
         if custom3 is not None:
             device["custom3"] = custom3
-        
+
         # Ensure ID is an integer
         device["id"] = numeric_id
-        
+
         # Convert 'info' field to JSON string if it's an object
         # Headwind expects info as a JSON-encoded string, not an object
         if "info" in device and isinstance(device["info"], dict):
             device["info"] = json.dumps(device["info"])
-        
+
         return await self._request(
             "PUT",
             "/rest/private/devices",
@@ -454,7 +452,7 @@ class HeadwindClient:
                 value = response.get(key)
                 if isinstance(value, list):
                     return value
-            
+
             # Headwind MDM specific: nested structure data.devices.items
             data = response.get("data")
             if isinstance(data, dict):
@@ -466,7 +464,7 @@ class HeadwindClient:
                 # Also try data directly (in case structure varies)
                 if isinstance(data, list):
                     return data
-            
+
             # Try devices at top level
             devices = response.get("devices")
             if isinstance(devices, dict):
@@ -475,7 +473,7 @@ class HeadwindClient:
                     return items
             if isinstance(devices, list):
                 return devices
-        
+
         raise HeadwindError("Headwind API returned an unexpected device response format")
 
 

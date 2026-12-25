@@ -158,9 +158,7 @@ async def test_edit_order_preserves_till_id(
     # Verify the original order was cancelled (a cancel order should reference it)
     # The original order itself doesn't change type, but a new cancel order is created
     # Check if a cancel order exists that references the original order
-    cancel_order_id = await db_connection.fetchval(
-        "select id from ordr where cancels_order = $1", original_order.id
-    )
+    cancel_order_id = await db_connection.fetchval("select id from ordr where cancels_order = $1", original_order.id)
     assert cancel_order_id is not None
     cancel_order = await fetch_order(conn=db_connection, order_id=cancel_order_id)
     assert cancel_order is not None
@@ -185,7 +183,7 @@ async def test_edit_order_falls_back_to_virtual_till_when_till_not_accessible(
     Test that when editing an order where fetch_till returns None
     (e.g., till exists but is not accessible from current node),
     the system falls back to the virtual till.
-    
+
     We test this by creating an order with a valid till, then verifying
     that if fetch_till can't find it, we use virtual_till.
     Since we can't easily simulate fetch_till returning None due to
@@ -197,6 +195,7 @@ async def test_edit_order_falls_back_to_virtual_till_when_till_not_accessible(
     from stustapay.core.schema.order import get_source_account, get_target_account
     from stustapay.core.service.account import get_system_account_for_node
     from stustapay.core.service.order.booking import BookingIdentifier, NewLineItem, book_order
+
     product = await product_service.create_product(
         token=event_admin_token,
         node_id=event_node.id,
