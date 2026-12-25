@@ -15,6 +15,7 @@ shift
 
 DEPLOY_ENV_NAME=""
 ASSUME_YES="false"
+BACKEND_ONLY="false"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -22,6 +23,10 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 ]] || die "--env requires a value"
       DEPLOY_ENV_NAME="$2"
       shift 2
+      ;;
+    --backend-only)
+      BACKEND_ONLY="true"
+      shift
       ;;
     --yes)
       ASSUME_YES="true"
@@ -52,7 +57,9 @@ if [[ "$COMMAND" == "dry-run" ]]; then
   exit 0
 fi
 
-build_web_apps
+if [[ "$BACKEND_ONLY" != "true" ]]; then
+  build_web_apps
+fi
 print_deploy_summary
 confirm_deploy "$ASSUME_YES"
 
@@ -65,14 +72,17 @@ fi
 
 ADMIN_UPLOAD_STATUS="pending"
 CUSTOMER_UPLOAD_STATUS="pending"
-if ! upload_and_verify_web_apps; then
+if [[ "$BACKEND_ONLY" == "true" ]]; then
+  ADMIN_UPLOAD_STATUS="skipped"
+  CUSTOMER_UPLOAD_STATUS="skipped"
+elif ! upload_and_verify_web_apps; then
   warn "Frontend deployment failed after the backend reached ${LOCAL_COMMIT}."
   report_deployment_state
   exit 1
 fi
 
 if ! run_public_smoke_checks; then
-  warn "Public smoke checks failed after backend and frontend deployment."
+  warn "Public smoke checks failed after deployment."
   report_deployment_state
   exit 1
 fi

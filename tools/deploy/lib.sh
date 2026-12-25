@@ -29,7 +29,7 @@ usage() {
   cat <<'EOF'
 Usage:
   tools/deploy/cli.sh dry-run --env <target>
-  tools/deploy/cli.sh deploy --env <target> [--yes]
+  tools/deploy/cli.sh deploy --env <target> [--backend-only] [--yes]
 
 Commands:
   dry-run            Validate Git, Azure, SSH and backend prerequisites without deploying
@@ -37,6 +37,7 @@ Commands:
 
 Options:
   --env <target>     Load deploy/common.env and deploy/environments/<target>.env
+  --backend-only     Deploy the backend without building or uploading web apps
   --yes              Skip the interactive production confirmation for deploy
   --help             Show this help
 EOF
@@ -202,6 +203,12 @@ print_deploy_summary() {
   Commit:           ${LOCAL_COMMIT}
   Backend checkout: ${BACKEND_REPO_DIR}
   Services:         ${BACKEND_SERVICES}
+EOF
+  if [[ "${BACKEND_ONLY:-false}" == "true" ]]; then
+    log "Backend only. Both web apps will remain unchanged."
+    return
+  fi
+  cat <<EOF
   Azure storage:    ${AZURE_STORAGE_ACCOUNT}/${AZURE_STORAGE_CONTAINER}
   Administration:   ${ADMIN_BLOB_PATH}
   Customer portal:  ${CUSTOMERPORTAL_BLOB_PATH}

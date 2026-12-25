@@ -241,6 +241,15 @@ expect_failure 'unknown option' "${SCRIPT_DIR}/cli.sh" dry-run --env primary --r
 expect_failure '--yes rejected for dry-run' "${SCRIPT_DIR}/cli.sh" dry-run --env primary --yes
 expect_success 'mocked successful dry-run' run_cli dry-run --env primary
 
+assert_backend_only() {
+  local output
+  output="$(run_cli deploy --env primary --backend-only --yes)" || return 1
+  grep -q 'Updating backend' <<<"$output" || return 1
+  grep -q 'administration=skipped customerportal=skipped' <<<"$output" || return 1
+  ! grep -Eq 'Installing locked web dependencies|Uploading ' <<<"$output"
+}
+expect_success 'backend-only preserves web deployments' assert_backend_only
+
 expect_failure 'interactive confirmation blocks without terminal' \
   bash -c "source '${SCRIPT_DIR}/lib.sh'; DEPLOY_ENV_NAME=primary; confirm_deploy false" </dev/null
 expect_success '--yes bypasses only confirmation' \

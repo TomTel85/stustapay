@@ -1,6 +1,6 @@
 # StuStaPay local production deployment
 
-The local deployment command builds both web applications, updates the existing backend Git checkout in place, runs database migrations, restarts the backend services, and overwrites the live Azure Blob paths.
+By default, the local deployment command builds both web applications, updates the existing backend Git checkout in place, runs database migrations, restarts the backend services, and overwrites the live Azure Blob paths.
 
 ## Setup
 
@@ -19,6 +19,7 @@ Run commands from the repository root:
 ```bash
 tools/deploy/cli.sh dry-run --env primary
 tools/deploy/cli.sh deploy --env primary
+tools/deploy/cli.sh deploy --env primary --backend-only
 tools/deploy/cli.sh deploy --env primary --yes
 tools/deploy/test.sh
 ```
@@ -31,6 +32,7 @@ tools/deploy/test.sh
 
 ## Deployment behavior
 
+- For a backend-only deployment, use `--backend-only` to skip both web builds and uploads. The full preflight, confirmation, backend recovery policy and public smoke checks still apply.
 - The local checkout must be clean, on the configured branch, and exactly match `origin/<branch>`.
 - The remote checkout must also be clean and on the configured branch.
 - All backend services stop before the fast-forward-only pull, editable dependency installation, and migration. The dedicated virtual environment is normalized to the configured runtime user before pip runs so existing root-owned package files can be replaced safely.
