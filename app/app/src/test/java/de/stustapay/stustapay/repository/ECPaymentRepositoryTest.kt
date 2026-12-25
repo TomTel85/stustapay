@@ -35,21 +35,20 @@ class ECPaymentRepositoryTest {
 
     @Test
     fun `only definitely unlaunched attempts may be discarded on restart`() {
-        assertEquals(false, pendingPaymentMayHaveLaunched(true, false))
-        assertEquals(true, pendingPaymentMayHaveLaunched(true, true))
-        assertEquals(true, pendingPaymentMayHaveLaunched(true, null))
-        assertEquals(false, pendingPaymentMayHaveLaunched(false, null))
+        assertEquals(emptySet<String>(), launchedPayments(emptySet(), "old", false))
+        assertEquals(setOf("old"), launchedPayments(emptySet(), "old", true))
+        assertEquals(setOf("old"), launchedPayments(emptySet(), "old", null))
+        assertEquals(emptySet<String>(), launchedPayments(emptySet(), null, null))
     }
 
     @Test
-    fun `another order never waits for the previous terminal payment`() {
-        for (launch in listOf(true, false, null)) {
-            assertEquals(false, pendingAttemptForOrder("old", "new", launch))
-            assertEquals(false, pendingAttemptForOrder(null, "new", launch))
-        }
-        assertEquals(true, pendingAttemptForOrder("same", "same", true))
-        assertEquals(true, pendingAttemptForOrder("same", "same", null))
-        assertEquals(false, pendingAttemptForOrder("same", "same", false))
+    fun `a later checkout preserves unresolved launches across restart and confirmation`() {
+        val previous = launchedPayments(emptySet(), "first", null)
+        assertEquals(setOf("first"), launchedPayments(previous, "second", false))
+        val both = launchedPayments(previous, "second", true)
+        assertEquals(setOf("first", "second"), both)
+        assertEquals(setOf("first"), launchedPayments(both - "second", null, null))
+        assertEquals(setOf("second"), launchedPayments(both - "first", "second", true))
     }
 
     @Test

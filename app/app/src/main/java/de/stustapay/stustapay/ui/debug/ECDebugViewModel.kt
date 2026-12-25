@@ -38,7 +38,7 @@ class ECDebugViewModel @Inject constructor(
     suspend fun releaseAmbiguousPayment(): Boolean {
         val paymentId = _ambiguousPaymentId.value ?: return false
         if (!ecPaymentRepository.releaseAmbiguousPaymentAfterProviderCheck(paymentId)) return false
-        _ambiguousPaymentId.update { null }
+        refreshAmbiguousPayment()
         _status.update { context.getString(R.string.card_payment_released, paymentId) }
         return true
     }

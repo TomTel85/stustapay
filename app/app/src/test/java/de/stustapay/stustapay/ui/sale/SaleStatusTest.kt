@@ -4,7 +4,7 @@ import com.ionspin.kotlin.bignum.integer.toBigInteger
 import de.stustapay.api.models.TerminalTillConfig
 import de.stustapay.api.models.PaymentMethod
 import de.stustapay.api.models.PendingSale
-import de.stustapay.stustapay.repository.pendingAttemptForOrder
+import de.stustapay.stustapay.repository.launchedPayments
 import de.stustapay.stustapay.repository.unconfirmedPayment
 import java.util.UUID
 import org.junit.Assert.assertEquals
@@ -37,7 +37,7 @@ class SaleStatusTest {
         val retry = next.getNewSale(method = PaymentMethod.sumup)
 
         assertEquals(previous.copy(uuid = retry.uuid), retry)
-        assertFalse(pendingAttemptForOrder(previous.uuid.toString(), retry.uuid.toString(), true))
+        assertFalse(retry.uuid.toString() in launchedPayments(emptySet(), previous.uuid.toString(), true))
         assertFalse(failure.shouldCancelPendingOrder)
     }
 

@@ -94,12 +94,9 @@ internal fun verifiedCardPaymentResult(
     )
 }
 
-internal fun pendingPaymentMayHaveLaunched(hasPayment: Boolean, sdkLaunched: Boolean?): Boolean =
-    hasPayment && sdkLaunched != false
-
-// A pending payment belongs to one order, never to the entire terminal.
-internal fun pendingAttemptForOrder(pendingId: String?, currentId: String, sdkLaunched: Boolean?): Boolean =
-    pendingPaymentMayHaveLaunched(pendingId == currentId, sdkLaunched)
+// Older installations kept just one UUID. A missing launch flag must be treated as a possible charge.
+internal fun launchedPayments(saved: Set<String>, legacyId: String?, legacyLaunched: Boolean?): Set<String> =
+    if (legacyId != null && legacyLaunched != false) saved + legacyId else saved
 
 internal fun unconfirmedPayment(message: String) = ECPaymentResult.Failure(
     msg = message,
@@ -166,8 +163,7 @@ class ECPaymentRepository @Inject constructor(
         if (!paymentMutex.tryLock()) return ECPaymentResult.Failure(appContext.getString(R.string.card_payment_busy), true)
         try {
             val pendingId = pendingPayment.getString("uuid", null)
-            val launched = pendingPayment.getBoolean("sdk_launched", true)
-            if (pendingAttemptForOrder(pendingId, ecPayment.id, launched)) {
+            if (ecPayment.id in launchedIds()) {
                 // A previous checkout for this very order may already have succeeded.
                 val orderUuid = runCatching { UUID.fromString(ecPayment.id) }.getOrNull()
                 val status = orderUuid?.let { id ->
@@ -175,14 +171,14 @@ class ECPaymentRepository @Inject constructor(
                 }
                 return when (status) {
                     PendingOrderStatus.booked -> {
-                        storePendingPayment(null)
+                        clearPayment(ecPayment.id)
                         ECPaymentResult.Failure(
                             appContext.getString(R.string.card_payment_previous_booked, ecPayment.id),
                             mayHaveCreatedCharge = true, previousPaymentBooked = true,
                         )
                     }
                     PendingOrderStatus.cancelled -> {
-                        storePendingPayment(null)
+                        clearPayment(ecPayment.id)
                         ECPaymentResult.Failure(
                             appContext.getString(R.string.card_payment_previous_cancelled),
                             registered = false, retryWithNewId = true,
@@ -212,7 +208,7 @@ class ECPaymentRepository @Inject constructor(
             if (!useTapToPay) {
                 prepareReader(context)?.let { return ECPaymentResult.Failure(it, registered = false) }
             }
-            if (!storePendingPayment(ecPayment.id, sdkLaunched = false)) return ECPaymentResult.Failure(
+            if (!startAttempt(ecPayment.id)) return ECPaymentResult.Failure(
                 appContext.getString(R.string.card_payment_storage_failed), registered = false,
             )
             if (!register()) {
@@ -235,11 +231,11 @@ class ECPaymentRepository @Inject constructor(
             if (result is ECPaymentResult.Success) return result
 
             val failure = result as? ECPaymentResult.Failure
-            if (failure?.mayHaveCreatedCharge ?: pendingPayment.getBoolean("sdk_launched", true)) {
+            if (failure?.mayHaveCreatedCharge ?: (ecPayment.id in launchedIds())) {
                 // Warn once. Keep the old order for reconciliation and never re-submit it.
                 return unconfirmedPayment(appContext.getString(R.string.card_payment_pending, ecPayment.id))
             }
-            storePendingPayment(null)
+            clearPayment(ecPayment.id)
             return failure ?: ECPaymentResult.Failure(appContext.getString(R.string.card_payment_not_started))
         } finally {
             paymentMutex.unlock()
@@ -247,54 +243,44 @@ class ECPaymentRepository @Inject constructor(
     }
 
     suspend fun confirmBooking(orderUuid: UUID) = paymentMutex.withLock {
-        if (pendingPayment.getString("uuid", null) == orderUuid.toString()) storePendingPayment(null)
+        clearPayment(orderUuid.toString())
     }
 
     suspend fun ambiguousPaymentIdForOperator(): String? = paymentMutex.withLock {
-        withContext(Dispatchers.IO) {
-            val id = pendingPayment.getString("uuid", null) ?: return@withContext null
-            val sdkLaunched = if (pendingPayment.contains("sdk_launched")) {
-                pendingPayment.getBoolean("sdk_launched", true)
-            } else {
-                null
-            }
-            id.takeIf { pendingPaymentMayHaveLaunched(true, sdkLaunched) }
-        }
+        withContext(Dispatchers.IO) { launchedIds().firstOrNull() }
     }
 
     suspend fun releaseAmbiguousPaymentAfterProviderCheck(paymentId: String): Boolean = paymentMutex.withLock {
-        withContext(Dispatchers.IO) {
-            if (pendingPayment.getString("uuid", null) != paymentId) return@withContext false
-            val sdkLaunched = if (pendingPayment.contains("sdk_launched")) {
-                pendingPayment.getBoolean("sdk_launched", true)
-            } else {
-                null
-            }
-            if (!pendingPaymentMayHaveLaunched(true, sdkLaunched)) return@withContext false
-            pendingPayment.edit()
-                .putString("released_uuid", paymentId)
-                .remove("uuid")
-                .remove("sdk_launched")
-                .commit()
-        }
+        if (paymentId !in launchedIds()) return@withLock false
+        clearPayment(paymentId, released = true)
     }
 
-    private suspend fun storePendingPayment(uuid: String?, sdkLaunched: Boolean = false): Boolean = withContext(Dispatchers.IO) {
-        val editor = pendingPayment.edit()
-        if (uuid == null) {
-            editor.remove("uuid").remove("sdk_launched")
-        } else {
-            editor.putString("uuid", uuid).putBoolean("sdk_launched", sdkLaunched)
-        }
+    private fun launchedIds() = launchedPayments(
+        pendingPayment.getStringSet("launched_uuids", emptySet()).orEmpty(),
+        pendingPayment.getString("uuid", null),
+        pendingPayment.getBoolean("sdk_launched", true),
+    )
+
+    // Only one attempt can be in preparation under paymentMutex. Earlier launches can still need reconciliation.
+    private suspend fun startAttempt(id: String): Boolean = withContext(Dispatchers.IO) {
+        pendingPayment.edit()
+            .putStringSet("launched_uuids", launchedIds())
+            .putString("uuid", id)
+            .putBoolean("sdk_launched", false)
+            .commit()
+    }
+
+    private suspend fun clearPayment(id: String, released: Boolean = false): Boolean = withContext(Dispatchers.IO) {
+        val editor = pendingPayment.edit().putStringSet("launched_uuids", launchedIds() - id)
+        if (pendingPayment.getString("uuid", null) == id) editor.remove("uuid").remove("sdk_launched")
+        if (released) editor.putString("released_uuid", id)
         editor.commit()
     }
 
-    private fun markSdkLaunched(paymentId: String): Boolean =
-        if (pendingPayment.getString("uuid", null) == paymentId) {
-            pendingPayment.edit().putBoolean("sdk_launched", true).commit()
-        } else {
-            false
-        }
+    private fun markSdkLaunched(paymentId: String): Boolean {
+        if (pendingPayment.getString("uuid", null) != paymentId) return false
+        return pendingPayment.edit().putBoolean("sdk_launched", true).commit()
+    }
 
     private suspend fun prepareReader(context: Activity): String? {
         return try {
