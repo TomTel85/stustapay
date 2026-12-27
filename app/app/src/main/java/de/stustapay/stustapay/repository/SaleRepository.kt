@@ -15,6 +15,8 @@ class SaleRepository @Inject constructor(
     private val saleRemoteDataSource: SaleRemoteDataSource,
     val offlineSales: de.stustapay.stustapay.offline.OfflineSalesRepository,
 ) {
+    suspend fun startSale(uuid: UUID): Response<Unit> = saleRemoteDataSource.startSale(uuid)
+
     suspend fun checkSale(newSale: NewSale): Response<PendingSale> = offlineSales.check(newSale)
 
     suspend fun bookSale(newSale: NewSale): Response<de.stustapay.stustapay.offline.SaleBookingOutcome> {

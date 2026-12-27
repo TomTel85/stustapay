@@ -111,7 +111,7 @@ class SignatureProcessor:
                             profile = self.config.fiskaly.profiles.get(row.fiskaly_profile or "")
                             if profile is None:
                                 raise FiskalyError("Fiskaly credential profile unavailable")
-                        if profile.environment == "LIVE":
+                        if profile.environment == "LIVE" and row.fiskaly_job_id is None:
                             raise FiskalyError(LIVE_UNAVAILABLE)
                         worker = FiskalyWorker(row, profile)
                     except FiskalyError as exc:

@@ -431,6 +431,47 @@
         }
       }
     },
+    "/order/sale/{uuid}/start": {
+      "post": {
+        "tags": [
+          "order"
+        ],
+        "summary": "Start the fiscal transaction for a new cart",
+        "operationId": "start_sale",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/order/check-sale": {
       "post": {
         "tags": [
@@ -4950,6 +4991,11 @@
       },
       "TerminalTillConfig": {
         "properties": {
+          "fiskaly_checkout_required": {
+            "type": "boolean",
+            "title": "Fiskaly Checkout Required",
+            "default": false
+          },
           "id": {
             "type": "integer",
             "title": "Id"

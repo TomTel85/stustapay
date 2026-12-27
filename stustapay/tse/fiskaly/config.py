@@ -5,7 +5,7 @@ from uuid import UUID
 from cryptography.fernet import Fernet
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
-LIVE_UNAVAILABLE = "Fiskaly LIVE requires signing at the start and end of the fiscal operation"
+LIVE_UNAVAILABLE = "Fiskaly LIVE requires an approved managed NFC pilot"
 
 
 class FiskalyManagementCredentials(BaseModel):
@@ -17,7 +17,18 @@ class FiskalyManagementCredentials(BaseModel):
     max_concurrency: int = Field(default=2, ge=1, le=8)
 
 
+class FiskalyLivePilot(BaseModel):
+    site_id: int = Field(gt=0)
+    event_node_id: int = Field(gt=0)
+    scope_node_id: int = Field(gt=0)
+    till_ids: frozenset[int] = Field(min_length=1)
+
+    def matches(self, site_id: int, event_node_id: int, scope_node_id: int) -> bool:
+        return (site_id, event_node_id, scope_node_id) == (self.site_id, self.event_node_id, self.scope_node_id)
+
+
 class FiskalyManagementSettings(BaseModel):
+    live_pilot: FiskalyLivePilot | None = None
     enabled: bool = False
     secret_key: SecretStr | None = None
     puk_directory: Path | None = None
@@ -35,8 +46,8 @@ class FiskalyManagementSettings(BaseModel):
             ):
                 raise ValueError("Fiskaly management credentials must not be empty")
         if self.enabled:
-            if not self.environments or self.secret_key is None:
-                raise ValueError("Fiskaly management requires credentials and a dedicated encryption key")
+            if self.secret_key is None:
+                raise ValueError("Fiskaly management requires a dedicated encryption key")
             try:
                 Fernet(self.secret_key.get_secret_value().encode())
             except (ValueError, TypeError):

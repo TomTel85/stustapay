@@ -93,7 +93,10 @@ class FiskalyFixture:
             return web.json_response(
                 {
                     "access_token": self.token,
-                    "access_token_claims": {"env": "TEST", "organization_id": str(self.config.organization_id)},
+                    "access_token_claims": {
+                        "env": self.master["_env"],
+                        "organization_id": str(self.config.organization_id),
+                    },
                 }
             )
         if self.unauthorized or request.headers.get("Authorization") != f"Bearer {self.token}":
@@ -127,7 +130,7 @@ class FiskalyFixture:
                     self.created_clients.append(client_id)
                     self.clients[client_id] = {
                         "_id": client_id,
-                        "_env": "TEST",
+                        "_env": self.master["_env"],
                         "tss_id": str(self.config.tss_id),
                         "state": "REGISTERED",
                         "serial_number": payload["serial_number"],
@@ -156,7 +159,7 @@ class FiskalyFixture:
                 data.update(
                     {
                         "_id": tx_id,
-                        "_env": "TEST",
+                        "_env": self.master["_env"],
                         "tss_id": str(self.config.tss_id),
                         "tss_serial_number": "tss-serial",
                         "client_id": payload["client_id"],

@@ -436,6 +436,17 @@ class AutonomousSalesRepositoryTest {
             db.journal().preparation()!!.payload).tillId)
     }
 
+    @Test fun fiscalCheckoutRevokesOfflinePreparation() = test {
+        prepare()
+        val current = config()
+        repo.rememberConfig(current.copy(till = current.till!!.copy(fiskalyCheckoutRequired = true)))
+        transport.online = false
+        assertTrue(db.journal().preparation()!!.revoked)
+        assertNull(repo.restoredConfig())
+        assertTrue(repo.check(sale()) is Response.Error)
+        assertTrue(repo.book(sale()) is Response.Error)
+    }
+
     @Test fun changedEventInvalidatesOldPreparationAndIgnoresDelayedOldPrepareReply() = test {
         prepare()
         transport.prepareEntered = CompletableDeferred()

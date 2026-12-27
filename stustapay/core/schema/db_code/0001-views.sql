@@ -492,11 +492,27 @@ create or replace view mail_with_attachments as
     order by
         scheduled_send_date;
 
+create or replace view fiskaly_nfc_till as
+select t.id, t.node_id, t.terminal_id, t.tse_id
+from till t
+join till_profile p on p.id=t.active_profile_id
+join node n on n.id=t.node_id
+join node en on en.id=n.event_node_id
+join event e on e.id=en.event_id
+where not t.is_virtual and not n.read_only and t.terminal_id is not null
+  and not e.offline_enabled and p.enable_ssp_payment
+  and not (p.allow_top_up or p.allow_cash_out or p.allow_ticket_sale or p.allow_ticket_vouchers
+           or p.enable_cash_payment or p.enable_card_payment or p.tap_to_pay_enabled);
+
 create or replace view fiskaly_managed_till as
 select t.id as till_id, j.tse_id, j.id as job_id,
        not (j.paused or event_node.read_only or scope.read_only or n.read_only or customer.read_only
             or coalesce(e.end_date <= now(), false))
-       and t.terminal_id is not null as active,
+       and t.terminal_id is not null
+       and (j.environment='TEST' or (e.end_date is not null and exists (
+           select 1 from fiskaly_nfc_till ft join terminal d on d.id=ft.terminal_id
+           where ft.id=t.id and d.session_uuid is not null and n.event_node_id=j.event_node_id
+       ))) as active,
        coalesce(e.end_date + interval '47 hours' <= now(), false) as deregistration_due
 from till t
 join node n on n.id=t.node_id
@@ -507,4 +523,14 @@ join node customer on customer.id=s.customer_node_id
 join node event_node on event_node.id=j.event_node_id
 join event e on e.id=event_node.event_id
 where customer.id=any(scope.parent_ids || scope.id)
-  and (t.tse_id is null or t.tse_id=j.tse_id);
+  and (t.tse_id is null or t.tse_id=j.tse_id)
+  and (j.environment='TEST' or t.id=any(j.live_till_ids));
+
+create or replace view fiskaly_checkout_register as
+select t.id as till_id, t.terminal_id, b.tse_id, b.client_id, j.environment
+from fiskaly_nfc_till t
+join fiskaly_managed_till m on m.till_id=t.id and m.tse_id=t.tse_id and m.active
+join fiskaly_provisioning_job j on j.id=m.job_id and j.status='ready'
+join tse on tse.id=m.tse_id and tse.status='active'
+join fiskaly_client_binding b on b.till_id=t.id and b.tse_id=t.tse_id and b.registered
+join fiskaly_client c on c.id=b.client_id and c.registered;

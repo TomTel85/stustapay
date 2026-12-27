@@ -9,7 +9,11 @@ from sftkit.service import Service, with_db_transaction
 
 from stustapay.core.config import Config
 from stustapay.core.schema.fiskaly import (
+    FiskalyEnvironment,
+    FiskalyManagementInput,
+    FiskalyManagementStatus,
     FiskalyProvisioningJob,
+    FiskalyRegisterStatus,
     FiskalySite,
     NewFiskalyProvisioningJob,
     NewFiskalySite,
@@ -18,13 +22,100 @@ from stustapay.core.schema.tree import Node, ObjectType
 from stustapay.core.schema.user import Privilege
 from stustapay.core.service.auth import AuthService
 from stustapay.core.service.common.decorators import requires_node, requires_root_user, requires_user
-from stustapay.tse.fiskaly.config import LIVE_UNAVAILABLE
+from stustapay.tse.fiskaly.client import FiskalyError
+from stustapay.tse.fiskaly.config import FiskalyManagementCredentials
+from stustapay.tse.fiskaly.credentials import credential_scope, management_status, resolve_management
+from stustapay.tse.fiskaly.management import FiskalyManagementClient
+from stustapay.tse.fiskaly.pilot import approved_tills
+from stustapay.tse.fiskaly.secrets import CredentialVault
 
 
 class FiskalyService(Service[Config]):
     def __init__(self, db_pool: asyncpg.Pool, config: Config, auth_service: AuthService):
         super().__init__(db_pool, config)
         self.auth_service = auth_service
+
+    @with_db_transaction(read_only=True)
+    @requires_root_user([Privilege.node_administration])
+    async def management_status(self, *, conn: Connection) -> list[FiskalyManagementStatus]:
+        settings = self.config.fiskaly.management
+        return [await management_status(conn, settings, "TEST"), await management_status(conn, settings, "LIVE")]
+
+    @with_db_transaction(read_only=True)
+    @requires_root_user([Privilege.node_administration])
+    async def _prepare_management_check(
+        self, *, conn: Connection, environment: FiskalyEnvironment, credentials: FiskalyManagementInput | None
+    ) -> tuple[FiskalyManagementStatus, FiskalyManagementCredentials]:
+        settings = self.config.fiskaly.management
+        status = await management_status(conn, settings, environment)
+        if not status.editable:
+            raise InvalidArgument("Fiskaly management is not enabled on this server")
+        if credentials is not None:
+            return status, FiskalyManagementCredentials(environment=environment, **credentials.model_dump())
+        try:
+            stored = await resolve_management(conn, settings, environment)
+        except FiskalyError:
+            raise InvalidArgument("Stored Fiskaly credentials are unavailable") from None
+        if stored is None:
+            raise InvalidArgument("Fiskaly management is not configured for this environment")
+        return status, stored
+
+    async def check_management(
+        self,
+        *,
+        token: str,
+        environment: FiskalyEnvironment,
+        credentials: FiskalyManagementInput | None,
+        save: bool = False,
+    ) -> FiskalyManagementStatus:
+        status, provider = await self._prepare_management_check(  # pylint: disable=unexpected-keyword-arg,missing-kwoa
+            token=token, environment=environment, credentials=credentials
+        )
+        try:
+            async with FiskalyManagementClient(provider) as client:
+                await client.check_connection()
+        except FiskalyError:
+            raise InvalidArgument("Fiskaly authentication, group or environment check failed") from None
+        if not save:
+            return status
+        if credentials is None:
+            raise InvalidArgument("Provide a complete credential pair")
+        return await self._save_management(  # pylint: disable=unexpected-keyword-arg,missing-kwoa
+            token=token, provider=provider
+        )
+
+    @with_db_transaction
+    @requires_root_user([Privilege.node_administration])
+    async def _save_management(
+        self, *, conn: Connection, provider: FiskalyManagementCredentials
+    ) -> FiskalyManagementStatus:
+        settings = self.config.fiskaly.management
+        if not settings.enabled or settings.secret_key is None:
+            raise InvalidArgument("Fiskaly management is not enabled on this server")
+        env = provider.environment
+        await conn.execute("select pg_advisory_xact_lock(hashtextextended($1,0))", f"fiskaly:management:{env}")
+        old = await management_status(conn, settings, env)
+        if await conn.fetchval(
+            "select exists(select 1 from fiskaly_provisioning_job j join fiskaly_site s on s.id=j.site_id "
+            "where j.environment=$1 and coalesce(s.group_id,$2::uuid)<>$3)",
+            env,
+            old.group_id,
+            provider.group_id,
+        ):
+            raise InvalidArgument("Cannot change the Fiskaly group of existing deployments")
+        encrypted = CredentialVault(settings.secret_key).encrypt(
+            credential_scope(env, provider.group_id),
+            {"api_key": provider.api_key.get_secret_value(), "api_secret": provider.api_secret.get_secret_value()},
+        )
+        await conn.execute(
+            "insert into fiskaly_management_credential(environment,group_id,credential_ciphertext) values($1,$2,$3) "
+            "on conflict(environment) do update set group_id=excluded.group_id, "
+            "credential_ciphertext=excluded.credential_ciphertext,updated_at=now()",
+            env,
+            provider.group_id,
+            encrypted,
+        )
+        return await management_status(conn, settings, env)
 
     @with_db_transaction(read_only=True)
     @requires_node()
@@ -81,7 +172,7 @@ class FiskalyService(Service[Config]):
     @requires_node()
     @requires_user([Privilege.node_administration])
     async def site_status(self, *, conn: Connection, node: Node, site_id: int) -> list[FiskalyProvisioningJob]:
-        return await conn.fetch_many(
+        jobs = await conn.fetch_many(
             FiskalyProvisioningJob,
             "select j.*, (select count(distinct b.client_id) from fiskaly_managed_till m "
             "join fiskaly_client_binding b on b.till_id=m.till_id and b.tse_id=m.tse_id "
@@ -99,6 +190,27 @@ class FiskalyService(Service[Config]):
             node.ids_to_root,
             node.id,
         )
+        if not jobs:
+            return []
+        by_id = {job.id: job for job in jobs}
+        rows = await conn.fetch(
+            "select m.job_id,t.id as till_id,t.name,coalesce(b.registered and c.registered,false) as registered,"
+            "count(*) filter(where s.signature_status in ('new','pending')) as pending,"
+            "count(*) filter(where s.signature_status='failure') as failed,"
+            "count(*) filter(where s.signature_status='done') as signed "
+            "from fiskaly_managed_till m join till t on t.id=m.till_id join node n on n.id=t.node_id "
+            "left join fiskaly_client_binding b on b.till_id=m.till_id and b.tse_id=m.tse_id "
+            "left join fiskaly_client c on c.id=b.client_id "
+            "left join ordr o on o.till_id=t.id left join tse_signature s on s.id=o.id and s.fiskaly_site_id=$1 "
+            "where m.job_id=any($2::bigint[]) and $3=any(n.parent_ids || n.id) and not t.is_virtual "
+            "group by m.job_id,t.id,b.registered,c.registered order by t.id",
+            site_id,
+            list(by_id),
+            node.id,
+        )
+        for row in rows:
+            by_id[row["job_id"]].registers.append(FiskalyRegisterStatus.model_validate(dict(row)))
+        return jobs
 
     @with_db_transaction
     @requires_node()
@@ -112,7 +224,11 @@ class FiskalyService(Service[Config]):
     ) -> FiskalyProvisioningJob:
         del node
         management = self.config.fiskaly.management
-        if not management.enabled or request.environment not in management.environments:
+        await conn.execute(
+            "select pg_advisory_xact_lock(hashtextextended($1,0))", f"fiskaly:management:{request.environment}"
+        )
+        provider = await management_status(conn, management, request.environment)
+        if not provider.editable or provider.group_id is None:
             raise InvalidArgument("Fiskaly management is not configured for the requested environment")
         site = await conn.fetchrow("select * from fiskaly_site where id=$1", request.site_id)
         event = await conn.fetchrow("select * from node_with_allowed_objects where id=$1", request.event_node_id)
@@ -132,7 +248,7 @@ class FiskalyService(Service[Config]):
             or ObjectType.tse.value in event["computed_forbidden_objects_at_node"]
         ):
             raise InvalidArgument("Select a writable event belonging to the site's customer")
-        group_id = management.environments[request.environment].group_id
+        group_id = provider.group_id
         if site["group_id"] is not None and site["group_id"] != group_id:
             raise InvalidArgument("Fiskaly site belongs to a different provider group")
         await conn.execute("select pg_advisory_xact_lock(hashtextextended($1,0))", f"fiskaly:event:{event['id']}")
@@ -145,8 +261,25 @@ class FiskalyService(Service[Config]):
             if existing.site_id != request.site_id or existing.environment != request.environment:
                 raise InvalidArgument("An event cannot change its provisioned Fiskaly site or environment")
             return existing
+        live_tills = None
+        pilot = management.live_pilot
+        if (
+            request.environment == "TEST"
+            and pilot is not None
+            and pilot.event_node_id == request.event_node_id
+            and await conn.fetchval(
+                "select exists(select 1 from node where id=$1 and ($2=any(parent_ids || id) or id=any($3)))",
+                pilot.scope_node_id,
+                scope["id"],
+                scope["parent_ids"],
+            )
+        ):
+            raise InvalidArgument("This scope overlaps the LIVE pilot. Use a separate TEST event")
         if request.environment == "LIVE":
-            raise InvalidArgument(LIVE_UNAVAILABLE)
+            try:
+                live_tills = await approved_tills(conn, self.config, site["id"], event["id"], scope["id"])
+            except FiskalyError as exc:
+                raise InvalidArgument(str(exc)) from exc
         if await conn.fetchval(
             "select exists(select 1 from fiskaly_provisioning_job j join node n on n.id=j.scope_node_id "
             "where j.event_node_id=$1 and (n.id=any($2::bigint[]) or $3=any(n.parent_ids))) "
@@ -160,12 +293,13 @@ class FiskalyService(Service[Config]):
             raise InvalidArgument("The selected scope overlaps an existing TSE assignment")
         return await conn.fetch_one(
             FiskalyProvisioningJob,
-            "insert into fiskaly_provisioning_job(site_id,event_node_id,scope_node_id,environment) "
-            "values($1,$2,$3,$4) returning *",
+            "insert into fiskaly_provisioning_job(site_id,event_node_id,scope_node_id,environment,live_till_ids) "
+            "values($1,$2,$3,$4,$5) returning *",
             request.site_id,
             request.event_node_id,
             scope["id"],
             request.environment,
+            live_tills,
         )
 
     @with_db_transaction
@@ -225,11 +359,14 @@ class FiskalyService(Service[Config]):
         if job.status in {"ready", "running", "queued"}:
             return job
         if job.environment == "LIVE":
-            raise InvalidArgument(LIVE_UNAVAILABLE)
-        if (
-            not self.config.fiskaly.management.enabled
-            or job.environment not in self.config.fiskaly.management.environments
-        ):
+            try:
+                await approved_tills(
+                    conn, self.config, job.site_id, job.event_node_id, job.scope_node_id or job.event_node_id
+                )
+            except FiskalyError as exc:
+                raise InvalidArgument(str(exc)) from exc
+        provider = await management_status(conn, self.config.fiskaly.management, job.environment)
+        if not provider.editable or provider.group_id is None:
             raise InvalidArgument("Fiskaly management is not configured for this environment")
         return await conn.fetch_one(
             FiskalyProvisioningJob,

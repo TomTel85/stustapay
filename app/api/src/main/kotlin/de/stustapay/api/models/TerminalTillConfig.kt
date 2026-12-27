@@ -52,6 +52,7 @@ import kotlinx.serialization.Contextual
  * @param secrets 
  * @param activeUserId 
  * @param availableRoles 
+ * @param fiskalyCheckoutRequired
  */
 @Serializable
 
@@ -127,7 +128,10 @@ data class TerminalTillConfig (
     val activeUserId: @Contextual com.ionspin.kotlin.bignum.integer.BigInteger?,
 
     @SerialName(value = "available_roles")
-    val availableRoles: kotlin.collections.List<UserRole>
+    val availableRoles: kotlin.collections.List<UserRole>,
+
+    @SerialName(value = "fiskaly_checkout_required")
+    val fiskalyCheckoutRequired: kotlin.Boolean? = false
 
 ) {
 

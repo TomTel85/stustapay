@@ -4,11 +4,11 @@ StuStaPay supports SIGN DE signing, retry and reconciliation, administration pro
 
 ## Configuration
 
-This increment requires migrations `0000070` through `0000078` before starting the updated backend services. Deploy the matching administration/customer portal clients together with the backend. The signature worker runs in the existing `stustapay-tse-controller` service (`stustapay tse signature-processor`); adding or changing server profiles and creating a TSE requires restarting that service so it discovers the configuration and TSE records. Do not apply these migrations or restart production services as part of an unverified TEST pilot.
+This version requires migrations through `0000084` before starting the updated backend services. Deploy the matching administration/customer portal clients together with the backend. The signature worker runs in the existing `stustapay-tse-controller` service (`stustapay tse signature-processor`); adding or changing server profiles and creating a TSE requires restarting that service so it discovers the configuration and TSE records. Do not apply these migrations or restart production services as part of an unverified TEST pilot.
 
 Databases that ran the earlier Fiskaly branch used migration IDs 63–65 for different SQL. Use a fresh TEST database or a database with the current upstream migration history for this branch. Preserve any existing pilot database with fiscal records for separate reconciliation.
 
-Add a named profile under the global `fiskaly.profiles` configuration. The following is illustrative only; replace every placeholder locally and never commit credentials:
+For managed onboarding, skip to [Management configuration](#management-configuration). For a static TEST deployment, add a named profile under the global `fiskaly.profiles` configuration. The following is illustrative only; replace every placeholder locally and never commit credentials:
 
 ```yaml
 fiskaly:
@@ -25,7 +25,7 @@ fiskaly:
       puk_directory: "/var/lib/stustapay/fiskaly-puk"
 ```
 
-This example enables automatic provisioning and is illustrative only; replace every placeholder locally and never commit secrets. Both `auto_provision_tss` and `auto_provision_clients` default to `false`. Automatic TSS provisioning requires `puk_directory` to be an absolute path; it must be owned by the service account with mode `0700`. The worker escrows each returned PUK before advancing TSS state, using a `0600` file. Provisioning either TSS or clients requires `admin_pin` as a secret of at least six characters. Use a secret-backed, access-controlled server configuration for `api_key`, `api_secret`, and `admin_pin`; keep it out of source control and restrict access. Do not put credentials in command-line arguments, logs, tickets, or API/admin fields. `environment` defaults to `TEST`. The application rejects LIVE Fiskaly onboarding and signing until checkout owns the fiscal start and finish. The authentication claims' environment is checked before any remote resource creation.
+This example enables automatic provisioning and is illustrative only; replace every placeholder locally and never commit secrets. Both `auto_provision_tss` and `auto_provision_clients` default to `false`. Automatic TSS provisioning requires `puk_directory` to be an absolute path; it must be owned by the service account with mode `0700`. The worker escrows each returned PUK before advancing TSS state, using a `0600` file. Provisioning either TSS or clients requires `admin_pin` as a secret of at least six characters. Use a secret-backed, access-controlled server configuration for `api_key`, `api_secret`, and `admin_pin`; keep it out of source control and restrict access. Do not put credentials in command-line arguments, logs, tickets, or API/admin fields. `environment` defaults to `TEST`. Static profiles support TEST signing only. LIVE requires the managed NFC pilot configuration below. The authentication claims' environment is checked before any remote resource creation.
 
 Provision the directory and its parent before starting the controller. For the packaged service account, an operator can use `sudo install -d -m 0700 -o stustapay -g stustapay /var/lib/stustapay/fiskaly-puk`. Include the PUK directory in protected backups together with the database and preserve file ownership/permissions when restoring.
 
@@ -52,32 +52,33 @@ The provisioning flow checks the Fiskaly authentication token's claimed environm
 
 Automated tests cover the management-API onboarding workflow. The checkout pilot reused a managed TEST organization, TSE, and registered client from the earlier onboarding pilot.
 
-The provider's central **teamfestlichPay** Account and Fiskaly Group are bootstrapped manually by an authorized provider operator. Customer nodes are then provisioned under that organization. A provider root administrator with `node_administration` creates or selects a customer-bound site (`customer_node_id`) and associates a site with an event. The administrator can start a durable asynchronous onboarding job for **TEST**. Customer administrators may see only sites bound to their customer node and their setup status. A profile name or event selection alone must never establish authorization. All site and provisioning API calls require the `node_id` query parameter; authorization derives from the caller's access to that node, not the parameter alone.
+The provider's central **teamfestlichPay** Account and Fiskaly Group are bootstrapped manually by an authorized provider operator. Customer nodes are then provisioned under that organization. A provider root administrator with `node_administration` creates or selects a customer-bound site (`customer_node_id`) and associates a site with an event. Under **Event → Settings → TSE**, select the site, event scope and environment. TEST is the default. Only a provider root administrator can start a job. Before confirming LIVE, check the operator and scope in the confirmation dialog. The server independently checks the pilot approval. Select the site to monitor local client registration and pending, signed and failed counts per register. Customer administrators may see only sites bound to their customer node and their setup status. A profile name or event selection alone must never establish authorization. All site and provisioning API calls require the `node_id` query parameter; authorization derives from the caller's access to that node, not the parameter alone.
 
 The administration endpoints are `GET /fiskaly/sites/` and `POST /fiskaly/sites/` for listing and creating sites, `GET /fiskaly/sites/{id}/status` for setup status, `POST /fiskaly/provisioning/` to start a job, and `POST /fiskaly/provisioning/{id}/retry` to retry an eligible job. Each call includes `node_id` as a query parameter. Site creation records the Unit's `operator_name` and `vat_id`.
 
-One site maps to one Fiskaly Unit and may be selected by multiple events. Each event can have only one environment. A future LIVE rollout will require a separate event and job. The event/job association is immutable and unique, so do not retry or create a second environment job for the same event. Managed deployments reuse the taxpayer’s existing TSS/TSE and available client identities. Copied events need an explicit taxpayer assignment. The job creates or reconciles the Unit, enables the requested environment, creates a dedicated Unit API key, persists the credential securely, and then uses the existing TSS/client provisioning path. TEST and LIVE credentials and TSS resources remain distinct. LIVE provisioning additionally requires provider-side LIVE activation, valid credentials, and billing/contract setup; those steps are manual prerequisites.
+One site maps to one Fiskaly Unit and may be selected by multiple events. Each scope has one immutable job. Use a separate rehearsal event for TEST. A TEST scope cannot be converted to LIVE and scopes may not overlap. Managed deployments reuse the taxpayer’s existing TSS/TSE and available client identities. Copied events need an explicit taxpayer assignment. The job creates or reconciles the Unit, enables the requested environment, creates a dedicated Unit API key, persists the credential securely, and then uses the existing TSS/client provisioning path. TEST and LIVE credentials and TSS resources remain distinct. LIVE provisioning additionally requires provider-side LIVE activation, valid credentials, and billing/contract setup; those steps are manual prerequisites.
 
 ### Management configuration
 
-The following is the intended shape for the management API configuration. It is illustrative, not a claim that a real organization or credentials have been configured. Keep values in secret-backed server configuration and out of source control:
+Management is disabled by default. Configure a dedicated Fernet key from a protected secret store and an absolute PUK directory owned by the service account with mode `0700`. Use the same key across the administration API and TSE controller. Keep it outside the database. Restart the services after changing the server settings. The example uses a placeholder.
 
 ```yaml
 fiskaly:
   management:
-    enabled: false
+    enabled: true
     secret_key: "<FERNET_KEY_FROM_SECRET_STORE>"
     puk_directory: "/var/lib/stustapay/fiskaly-puk"
     max_active_tses: 16
-    environments:
-      TEST:
-        environment: TEST
-        group_id: "<FISKALY_GROUP_ID>"
-        api_key: "<MANAGEMENT_TEST_API_KEY>"
-        api_secret: "<MANAGEMENT_TEST_API_SECRET>"
 ```
 
-Management is disabled by default. When enabled, `management.secret_key` is required and must be a dedicated Fernet key held outside the database. Generate it privately on the server or in an approved secret-management environment, for example with `python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'`; keep the output directly in the approved secret store and never place it in documentation, source control, or a shared command transcript. Each environment entry requires an `environment` value equal to its map key (`TEST` or `LIVE`). Only TEST jobs run in this release. Entries also contain management credentials and the expected provider Group ID. `max_active_tses` defaults to 16 and is limited to 64; each additional slot adds a database connection to the controller pool, so size it against the database connection budget. Store the PUK directory as an absolute, private, service-owned path with mode `0700`. Backup and restore the database, runtime configuration/secret-store material (including the Fernet key and management credentials), and PUK directory together; preserve file ownership and permissions. The existing SIGN DE profile configuration remains supported. A YAML profile is provider-admin-only unless it has an explicit `customer_node_id` of at least 1 and expected `organization_id` binding. Never return or log management credentials, Unit API secrets, admin PINs, encryption keys, or PUK values.
+1. Sign in as a provider administrator with `node_administration` at the root. Open **Root → Settings → Fiskaly** over HTTPS. Keep request bodies out of logs and monitoring.
+2. Select the TEST or LIVE card. Enter the provider Group ID, Management API key and API secret for that environment. **Check connection** verifies authentication, environment and group without saving or creating resources. This check alone does not establish provisioning permissions or LIVE readiness.
+3. **Save** repeats the check before replacing the encrypted pair. After saving, the key and secret fields clear. Leave both blank to check the stored pair. To rotate keys, enter both new values for the same group. The credentials are shared across deployments in that environment.
+4. Configure the intended LIVE scope on the server before running rehearsals. Use a separate TEST event. A configured pilot blocks overlapping TEST requests. Saving a LIVE pair leaves the pilot approval and event setup separate.
+
+Only root administrators can read status (`GET /fiskaly/management`), test (`POST /fiskaly/management/{environment}/test`, omit the body for stored credentials) or save (`PUT /fiskaly/management/{environment}`). Responses contain only the environment, Group ID, source and editability. The controller resolves credentials from the database for each new job. Existing `management.environments` server settings are optional and used only when there is no database entry for the requested environment. An unreadable database entry blocks use of that pair. Each server entry requires matching `environment`, `group_id`, `api_key` and `api_secret`.
+
+Back up the database, secret-store material and PUK directory together. Preserve ownership and permissions during recovery. Never return or log management credentials, Unit API secrets, admin PINs, encryption keys or PUKs. Each active TSE slot adds a connection to the controller pool. Size `max_active_tses` against the connection budget (default 16, maximum 64).
 
 ### Job handling and operational limits
 
@@ -89,7 +90,7 @@ The management API must validate that the selected customer belongs to the confi
 
 The remote TSE's `max_number_registered_clients` limits registered clients. Count only tills assigned to terminals. An initial deployment that exceeds the available capacity is rejected. Active deployments of the same taxpayer share that TSE's capacity. `management.max_active_tses` limits controller and database-pool usage across TSEs (default 16, maximum 64). A 100-client cloud load test remains open.
 
-Before enabling LIVE, extend the TEST pilot to restart/recovery, event isolation, representative operation types, and up to 100 tills.
+Test all participating registers together before a pilot. The 100-till test remains a gate for broader rollout.
 
 ## Read-only queue and failure inspection
 
@@ -168,7 +169,25 @@ WHERE id = CAST('<ORDER_ID>' AS bigint)
 
 ## LIVE release gates
 
-LIVE stays unavailable until checkout implements the fiscal transaction lifecycle. The TEST pilot must also verify signatures, receipt/QR rendering, DSFinV-K mapping, recovery after ambiguous responses and restart, event/TSE isolation, and the agreed 100-till load criteria. Confirm transaction lifecycle coverage and unsigned-operation treatment across all included operation types. Then review the LIVE organization, TSS, client bindings, secret storage, and deployment configuration as a separate change. The current plan and implementation do not claim these gates have passed.
+### Managed NFC pilot
+
+LIVE is disabled by default. Apply migrations through `0000084`, refresh views and triggers, then deploy the matching controller, administration UI and API, terminal API and Android build. Keep sales closed during rollout. Configure the same protected management settings on the services. Use a separate LIVE credentials entry matching the provider Group and set `core.test_mode` to false for production. The additional approval block below uses illustrative IDs.
+
+```yaml
+fiskaly:
+  management:
+    live_pilot:
+      site_id: 23
+      event_node_id: 100
+      scope_node_id: 101
+      till_ids: [201, 202, 203, 204, 205]
+```
+
+1. Rehearse on an isolated TEST event with the actual devices and provider. Verify concurrent first-item starts, NFC sales, deposit returns, original-register cancellations, empty baskets, lost responses and controller restart. Check the operator on each receipt, QR data, DSFinV-K ZIP and TSE TAR against remote signatures. A local simulator cannot establish provider readiness.
+2. Check the operator, event dates (including the shared parent's end), scope and individual till history. Use registered terminals, SSP-only profiles and an event with offline mode disabled. Exclude top-ups, payouts, cash, card, tickets and vouchers from the pilot profiles. Review other tills separately for merchandise sales. Confirm each device has refreshed its config before opening.
+3. For the example above, select site 23, scope 101 and LIVE under event 100 → Settings → TSE. The equivalent API call is `POST /fiskaly/provisioning/?node_id=100` with `{"site_id":23,"event_node_id":100,"scope_node_id":101,"environment":"LIVE"}`. The job freezes the register list. Check `GET /fiskaly/sites/23/status?node_id=100`, the TSS, all expected client bindings in HUB and `fiskaly_checkout_required` on each device. An extra till in the subtree receives no automatic LIVE approval. Creating a job can block trading at every listed register even if setup fails.
+4. The Android app sends `POST /order/sale/{uuid}/start` on the first item. The terminal API waits up to ten seconds for the controller to confirm an active transaction. LIVE rejects booking without a confirmed start. Retries reuse the cart UUID. Clearing the basket requests cancellation. A booked sale is reversed with a separate transaction on its original till. The controller finishes asynchronously, so monitor pending signatures, failures and the actual receipt.
+5. On discrepancies, stop sales and pause the deployment. Preserve the approval, credentials and worker for reconciliation. Never switch to unsigned sales, replace a transaction ID or clear the queue. At close, check pending and failed transactions, archive both exports and verify client deregistration.
 
 ## Reusable clients and seller scopes
 
@@ -176,7 +195,7 @@ Migration 73 preserves existing TSS and client identities. For new managed deplo
 
 Set the event end time in the event settings. At that time, all managed Fiskaly deployments for the event stop starting new fiscal transactions. The controller checks every 30 seconds and deregisters clients as their open work settles. At 47 hours after the event end, deregistration proceeds even if a transaction still needs reconciliation, leaving an hour for retries before the 48-hour deadline. Unresolved transactions and their client identities stay recorded, and the controller reserves those clients until reconciliation. A client needed by another active deployment stays registered. If the controller or Fiskaly is unavailable, deregistration resumes when service is restored.
 
-Activating the TSE registers only tills assigned to terminals, including for future events. Reactivating a paused deployment also registers its eligible clients on the controller's next refresh. Registration timing follows the operator's activation. Assign terminals only to the physical tills planned for use. Keep spare devices unassigned and assign a replacement to the original till so it keeps its client identity. A later terminal assignment triggers registration on the next controller refresh, normally within 30 seconds. Unassigned tills, including the virtual till, receive no fiscal client. Central bookings through an unassigned virtual till are recorded unsigned. The administration setup status warns 48 hours before month-end if an ended event's locally tracked clients remain registered without an active assignment. The warning stays visible after month-end while those clients remain registered. Check the actual registration state in fiskaly HUB and confirm the billing timezone before using the schedule in LIVE.
+Activating the TSE registers only tills assigned to terminals, including for future events. Reactivating a paused deployment also registers its eligible clients on the controller's next refresh. Registration timing follows the operator's activation. Assign terminals only to the physical tills planned for use. Keep spare devices unassigned and assign a replacement to the original till so it keeps its client identity. A later terminal assignment triggers registration on the next controller refresh, normally within 30 seconds. LIVE additionally requires an approved till, an active terminal session and an eligible NFC profile. Unassigned tills, including the virtual till, receive no fiscal client. Central bookings through an unassigned virtual till are recorded unsigned. The administration setup status warns 48 hours before month-end if an ended event's locally tracked clients remain registered without an active assignment. The warning stays visible after month-end while those clients remain registered. Check the actual registration state in fiskaly HUB and confirm the billing timezone before using the schedule in LIVE.
 
 For events without an end time or for early shutdown, use **Pause registers**. The controller keeps the original IDs and serials so a later event can reuse the clients. **Resume registers** is available before the event end if the bindings are free. Check the fiscal client's state in the fiskaly HUB before relying on a billing-month boundary.
 
@@ -195,7 +214,7 @@ Use a protected local StuStaPay configuration with a named Fiskaly profile conta
 python3 -m stustapay -c /path/to/protected-config.yaml tse fiskaly-smoke --profile test-pilot --till-serial 123
 ```
 
-The TEST terminal sale flow queues its fiscal start when the server validates the checkout. Booking can proceed during an outage. If booking wins the race against the queued start, the operation is recorded unsigned. The worker finishes a known start with the booked payload. Explicit abandonment asks the worker to cancel the same transaction. An idle checkout with no pending card payment is eligible for cancellation after 15 minutes. The 15-minute rule is a TEST fallback for terminals that lose their connection. Other types of fiscal operations and earlier cart-entry handling remain LIVE gates.
+Older TEST clients can still queue their start during server validation. Booking can proceed during an outage. If booking wins the race against the queued start, the operation is recorded unsigned. The worker finishes a known start with the booked payload. Explicit abandonment asks the worker to cancel the same transaction. An idle checkout with no pending card payment is eligible for cancellation after 15 minutes. The same idle cleanup applies to a lost LIVE draft. Once aborted it cannot be booked.
 
 On 2026-11-14, the terminal API and worker used existing TEST register 1003. Transaction `22640fbd-e792-47a5-9171-df6f405d00a2` was `ACTIVE` before booking and `FINISHED` afterward. Its receipt QR data and DSFinV-K signature fields matched SIGN DE. Transaction `b21668d7-9658-48a4-9acb-318dc201941d` went from `ACTIVE` to `CANCELLED` without a booking. The TSE TAR under export ID `0e3e9472-7188-4618-9098-6a07581b76a4` included logs for both transactions and the X.509 certificates.
 

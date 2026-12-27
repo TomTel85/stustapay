@@ -94,6 +94,7 @@ class TerminalButton(BaseModel):
 
 
 class TerminalTillConfig(BaseModel):
+    fiskaly_checkout_required: bool = False
     id: int
     name: str
     description: Optional[str]

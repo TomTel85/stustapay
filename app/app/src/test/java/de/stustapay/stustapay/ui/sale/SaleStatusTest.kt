@@ -47,6 +47,15 @@ class SaleStatusTest {
         assertEquals(status, status.withNewCardPaymentId(UUID.randomUUID()))
     }
 
+    @Test
+    fun `NFC validation and booking keep the UUID from the first item`() {
+        val uuid = UUID.randomUUID()
+        val draft = SaleStatus(buttonSelection = mutableMapOf(1 to SaleItemAmount.FixedPrice(2)), fiscalSaleUuid = uuid)
+        assertEquals(uuid, draft.getNewSale().uuid)
+        draft.buttonSelection[1] = SaleItemAmount.FixedPrice(3)
+        assertEquals(uuid, draft.getNewSale().uuid)
+    }
+
     private fun checkedCardSale(): SaleStatus = SaleStatus(
         buttonSelection = mutableMapOf(1 to SaleItemAmount.FixedPrice(2)),
         checkedSale = PendingSale(

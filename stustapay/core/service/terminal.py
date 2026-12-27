@@ -585,6 +585,11 @@ class TerminalService(Service[Config]):
             )
 
         return TerminalTillConfig(
+            fiskaly_checkout_required=await conn.fetchval(
+                "select exists(select 1 from fiskaly_checkout_register where till_id=$1) or "
+                "exists(select 1 from fiskaly_provisioning_job where environment='LIVE' and $1=any(live_till_ids))",
+                till.id,
+            ),
             id=till.id,
             name=till.name,
             description=till.description,

@@ -13,9 +13,11 @@ from stustapay.core.schema.order import OrderType, PaymentMethod
 from stustapay.core.schema.tree import Node
 from stustapay.core.schema.user import CurrentUser
 from stustapay.core.service.account import get_system_account_for_node
+from stustapay.core.service.order.fiscal import require_live_checkout
 from stustapay.core.service.product import fetch_money_difference_product, fetch_money_transfer_product
 from stustapay.core.service.till.common import fetch_virtual_till, get_cash_register_account_id
 from stustapay.core.service.transaction import book_transaction
+from stustapay.tse.signature_request import fiscal_tax_name
 
 
 def cents(value: float) -> int:
@@ -113,6 +115,7 @@ async def book_order(
         raise InvalidArgument("Till does not exist")
 
     uuid = uuid or uuid4()
+    live = await require_live_checkout(conn, till_id, uuid, order_type, payment_method)
     booked_at = booked_at or datetime.now(tz=timezone.utc)
     order_row = await conn.fetchrow(
         "insert into ordr (uuid, item_count, payment_method, order_type, cancels_order, cashier_id, "
@@ -152,6 +155,13 @@ async def book_order(
                 for i, item in enumerate(line_items)
             ],
         )
+    if live:
+        # Reject unsupported VAT in the same transaction, before debiting the guest.
+        for row in await conn.fetch("select distinct tax_name, tax_rate from line_item where order_id=$1", order_id):
+            try:
+                fiscal_tax_name(row["tax_name"], row["tax_rate"])
+            except ValueError as exc:
+                raise InvalidArgument(str(exc)) from exc
     await book_prepared_bookings(conn=conn, order_id=order_id, bookings=bookings)
     if order_type == OrderType.sale and payment_method == PaymentMethod.tag and customer_account_id is not None:
         # The order trigger queued one push per device before the ledger entries.

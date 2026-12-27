@@ -14,7 +14,9 @@ from stustapay.core.schema.tse import Tse
 
 from .client import FiskalyClient, FiskalyError, FiskalyHTTPError, FiskalyTransportError
 from .config import LIVE_UNAVAILABLE, FiskalyConfig
+from .credentials import management_status, resolve_management
 from .management import FiskalyManagementClient
+from .pilot import approved_tills
 from .secrets import CredentialVault
 from .signing import FiskalySigner
 from .worker import FiskalyWorker
@@ -45,9 +47,16 @@ async def resolve_managed_config(
         raise FiskalyError("Fiskaly managed credentials are not ready")
     environment = row["environment"]
     if environment == "LIVE" and not archive:
-        raise FiskalyError(LIVE_UNAVAILABLE)
-    provider = management.environments.get(environment)
-    if provider is None or provider.group_id != row["group_id"]:
+        pilot = management.live_pilot
+        if (
+            config.core.test_mode
+            or pilot is None
+            or not pilot.matches(row["site_id"], row["event_node_id"], row["scope_node_id"])
+            or sorted(pilot.till_ids) != row["live_till_ids"]
+        ):
+            raise FiskalyError(LIVE_UNAVAILABLE)
+    provider = await management_status(conn, management, environment)
+    if provider.group_id is None or provider.group_id != row["group_id"]:
         raise FiskalyError("Fiskaly managed site belongs to a different provider group")
     allowed = await conn.fetchval(
         "select exists(select 1 from node n join node c on c.id=$2 where n.id=$1 "
@@ -118,10 +127,17 @@ class FiskalyOnboardingRunner:
             return
         try:
             if job["environment"] == "LIVE":
-                raise OnboardingActionRequired(LIVE_UNAVAILABLE)
+                try:
+                    ids = await approved_tills(
+                        conn, self.config, job["site_id"], job["event_node_id"], job["scope_node_id"]
+                    )
+                except FiskalyError as exc:
+                    raise OnboardingActionRequired(str(exc)) from exc
+                if ids != job["live_till_ids"]:
+                    raise OnboardingActionRequired("LIVE register approval differs from the original job")
             management = self.config.fiskaly.management
-            credentials = management.environments.get(job["environment"])
-            if not management.enabled or credentials is None:
+            credentials = await resolve_management(conn, management, job["environment"])
+            if credentials is None:
                 raise OnboardingActionRequired("Fiskaly management environment is not configured")
             valid = await conn.fetchval(
                 "select exists(select 1 from fiskaly_site s "

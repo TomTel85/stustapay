@@ -2205,6 +2205,26 @@ const injectedRtkApi = api
         }),
         providesTags: ["entry"],
       }),
+      getFiskalyManagement: build.query<GetFiskalyManagementApiResponse, GetFiskalyManagementApiArg>({
+        query: () => ({ url: `/fiskaly/management` }),
+        providesTags: ["fiskaly"],
+      }),
+      testFiskalyManagement: build.mutation<TestFiskalyManagementApiResponse, TestFiskalyManagementApiArg>({
+        query: (queryArg) => ({
+          url: `/fiskaly/management/${queryArg.environment}/test`,
+          method: "POST",
+          body: queryArg.credentials,
+        }),
+        invalidatesTags: ["fiskaly"],
+      }),
+      updateFiskalyManagement: build.mutation<UpdateFiskalyManagementApiResponse, UpdateFiskalyManagementApiArg>({
+        query: (queryArg) => ({
+          url: `/fiskaly/management/${queryArg.environment}`,
+          method: "PUT",
+          body: queryArg.fiskalyManagementInput,
+        }),
+        invalidatesTags: ["fiskaly"],
+      }),
       listSites: build.query<ListSitesApiResponse, ListSitesApiArg>({
         query: (queryArg) => ({
           url: `/fiskaly/sites/`,
@@ -3451,6 +3471,18 @@ export type ExportEntryScanLogsApiArg = {
   toTime?: string | null;
   limit?: number;
   offset?: number;
+};
+export type GetFiskalyManagementApiResponse = /** status 200 Successful Response */ FiskalyManagementStatus[];
+export type GetFiskalyManagementApiArg = void;
+export type TestFiskalyManagementApiResponse = /** status 200 Successful Response */ FiskalyManagementStatus;
+export type TestFiskalyManagementApiArg = {
+  environment: "TEST" | "LIVE";
+  credentials: FiskalyManagementInputWrite | null;
+};
+export type UpdateFiskalyManagementApiResponse = /** status 200 Successful Response */ FiskalyManagementStatus;
+export type UpdateFiskalyManagementApiArg = {
+  environment: "TEST" | "LIVE";
+  fiskalyManagementInput: FiskalyManagementInputWrite;
 };
 export type ListSitesApiResponse = /** status 200 Successful Response */ FiskalySite[];
 export type ListSitesApiArg = {
@@ -5504,6 +5536,20 @@ export type EntryScanLog = {
   group_id: number | null;
   group_name: string | null;
 };
+export type FiskalyManagementStatus = {
+  environment: "TEST" | "LIVE";
+  group_id: string | null;
+  source: "server" | "database" | "none";
+  editable: boolean;
+};
+export type FiskalyManagementInput = {
+  group_id: string;
+};
+export type FiskalyManagementInputWrite = {
+  group_id: string;
+  api_key: string;
+  api_secret: string;
+};
 export type FiskalySite = {
   customer_node_id: number;
   name: string;
@@ -5526,6 +5572,14 @@ export type NewFiskalySite = {
   country_code?: "DEU";
   vat_id?: string | null;
 };
+export type FiskalyRegisterStatus = {
+  till_id: number;
+  name: string;
+  registered: boolean;
+  pending: number;
+  failed: number;
+  signed: number;
+};
 export type FiskalyProvisioningJob = {
   site_id: number;
   event_node_id: number;
@@ -5539,6 +5593,7 @@ export type FiskalyProvisioningJob = {
   attempts: number;
   paused?: boolean;
   month_end_registered_clients?: number;
+  registers?: FiskalyRegisterStatus[];
 };
 export type NewFiskalyProvisioningJob = {
   site_id: number;
@@ -5876,6 +5931,10 @@ export const {
   useLazyListEntryScanLogsQuery,
   useExportEntryScanLogsQuery,
   useLazyExportEntryScanLogsQuery,
+  useGetFiskalyManagementQuery,
+  useLazyGetFiskalyManagementQuery,
+  useTestFiskalyManagementMutation,
+  useUpdateFiskalyManagementMutation,
   useListSitesQuery,
   useLazyListSitesQuery,
   useCreateSiteMutation,

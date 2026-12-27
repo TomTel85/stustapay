@@ -41,6 +41,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.math.BigDecimal
 import java.text.NumberFormat
 import java.util.Locale
+import java.util.UUID
 import javax.inject.Inject
 
 internal data class InsufficientFundsDetails(
@@ -167,6 +168,7 @@ class SaleViewModel @Inject constructor(
             maximumFractionDigits = 2
         }
     }
+    private val fiscalStart = FiscalSaleStart(saleRepository::startSale, saleRepository::cancelPendingSale)
     private val bookingInProgress = AtomicBoolean(false)
     private val autoBookCountdown = SaleAutoBookCountdownController {
         viewModelScope.launch {
@@ -254,6 +256,8 @@ class SaleViewModel @Inject constructor(
             newSale
         }
         
+        updateFiscalDraft()
+
         // Update customer display with current products
         updateCustomerDisplayWithCurrentProducts()
     }
@@ -265,6 +269,8 @@ class SaleViewModel @Inject constructor(
             newSale
         }
         
+        updateFiscalDraft()
+
         // Update customer display with current products
         updateCustomerDisplayWithCurrentProducts()
     }
@@ -283,8 +289,40 @@ class SaleViewModel @Inject constructor(
             newSale
         }
         
+        updateFiscalDraft()
+
         // Update customer display with current products
         updateCustomerDisplayWithCurrentProducts()
+    }
+
+    private fun updateFiscalDraft() {
+        if ((saleConfig.value as? SaleConfig.Ready)?.till?.fiskalyCheckoutRequired != true) return
+        val previous = _saleStatus.value.fiscalSaleUuid
+        _saleStatus.update { sale ->
+            when {
+                sale.buttonSelection.isEmpty() -> sale.copy(fiscalSaleUuid = null, checkedSale = null)
+                sale.fiscalSaleUuid == null -> sale.copy(fiscalSaleUuid = UUID.randomUUID())
+                else -> sale
+            }
+        }
+        val uuid = _saleStatus.value.fiscalSaleUuid
+        if (uuid != previous) viewModelScope.launch { reportFiscalStart(fiscalStart.reconcile(uuid)) }
+    }
+
+    private fun reportFiscalStart(result: Response<Unit>): Boolean = when (result) {
+        is Response.OK -> true
+        is Response.Error -> {
+            _error.value = result.msg()
+            clearScannedTag()
+            customerDisplayManager.updateState(CustomerDisplayState.Welcome)
+            false
+        }
+    }
+
+    private suspend fun ensureFiscalStart(): Boolean {
+        if ((saleConfig.value as? SaleConfig.Ready)?.till?.fiskalyCheckoutRequired != true) return true
+        val uuid = _saleStatus.value.fiscalSaleUuid ?: return false
+        return reportFiscalStart(fiscalStart.reconcile(uuid)) && _saleStatus.value.fiscalSaleUuid == uuid
     }
 
     /** called when clicking "back" after the order preview */
@@ -295,7 +333,9 @@ class SaleViewModel @Inject constructor(
 
     suspend fun clearSale(success: Boolean = false, abandoned: Boolean = false) {
         clearAutoBookCountdown()
-        if (abandoned) {
+        if (abandoned && _saleStatus.value.fiscalSaleUuid != null) {
+            reportFiscalStart(fiscalStart.reconcile(null))
+        } else if (abandoned) {
             val saleId = _saleStatus.value.checkedSale?.uuid
             if (saleId != null && !isLocallyChecked(saleId)) {
                 viewModelScope.launch { saleRepository.cancelPendingSale(saleId) }
@@ -414,6 +454,7 @@ class SaleViewModel @Inject constructor(
         _status.update { context.getString(R.string.order_checking) }
 
         // check if the sale is nice and well
+        if (!ensureFiscalStart()) return
         val response = saleRepository.checkSale(
             _saleStatus.value.getNewSale(tag)
         )
@@ -604,6 +645,7 @@ class SaleViewModel @Inject constructor(
             _status.value = context.getString(R.string.offline_requires_connection)
             return
         }
+        if (!ensureFiscalStart()) return
         val newSale = _saleStatus.value.getNewSale(tag, sale.paymentMethod)
 
         if (sale.paymentMethod == PaymentMethod.sumup) {
@@ -668,6 +710,7 @@ class SaleViewModel @Inject constructor(
             is Response.OK -> {
                 if (newSale.paymentMethod == PaymentMethod.sumup) ecPaymentRepository.confirmBooking(newSale.uuid)
                 // delete the sale draft
+                fiscalStart.completed(newSale.uuid)
                 clearSale()
                 _bookingOutcome.value = response.data
                 when (val outcome = response.data) {

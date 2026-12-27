@@ -84,6 +84,8 @@ data class SaleStatus(
      */
     var checkedSale: PendingSale? = null,
 
+    var fiscalSaleUuid: UUID? = null,
+
     /**
      * serial number so sale status doesn't equal - so the flow will always update...
      * otherwise this SaleStatus would == the updated one.
@@ -294,7 +296,7 @@ data class SaleStatus(
             paymentMethod = method,
             customerTagUid = tag?.uid,
             usedVouchers = voucherAmount?.toBigInteger() ?: checkedSale?.usedVouchers,
-            uuid = checkedSale?.uuid ?: UUID.randomUUID()
+            uuid = fiscalSaleUuid ?: checkedSale?.uuid ?: UUID.randomUUID()
         )
     }
 

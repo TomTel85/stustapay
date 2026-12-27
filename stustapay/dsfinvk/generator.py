@@ -13,7 +13,7 @@ from stustapay.core.service.tree.common import (
     fetch_node,
     fetch_restricted_event_settings_for_node,
 )
-from stustapay.tse.signature_request import PAYMENT_METHOD_TO_ZAHLUNGSART
+from stustapay.tse.signature_request import PAYMENT_METHOD_TO_ZAHLUNGSART, fiscal_tax_name
 
 from ..core.database import get_database
 from .dsfinvk.collection import Collection
@@ -292,7 +292,9 @@ class Generator:
             # leider müssen wir da wieder eine db abfrage machen....
             if row["item_count"] != 0:
                 for line in await conn.fetch(
-                    "select tax_name, total_price, total_tax, total_no_tax from order_tax_rates where id = $1",
+                    "select min(tax_name) as tax_name, tax_rate, sum(total_price) as total_price, "
+                    "sum(total_tax) as total_tax, sum(total_no_tax) as total_no_tax from order_tax_rates "
+                    "where id=$1 group by tax_rate, (tax_rate=0 and tax_name='transparent')",
                     row["id"],
                 ):
                     c = Bonkopf_USt()
@@ -301,7 +303,7 @@ class Generator:
                     c.Z_NR = Z_NR
 
                     c.BON_ID = row["id"]
-                    c.UST_SCHLUESSEL = TAXNAME_TO_SCHLUESSELNUMMER[line["tax_name"]]
+                    c.UST_SCHLUESSEL = TAXNAME_TO_SCHLUESSELNUMMER[fiscal_tax_name(line["tax_name"], line["tax_rate"])]
                     c.BON_BRUTTO = Decimal(line["total_price"])
                     c.BON_NETTO = Decimal(line["total_no_tax"])
                     c.BON_UST = Decimal(line["total_tax"])
@@ -381,15 +383,11 @@ class Generator:
                 else:
                     gvtyp = "Umsatz"  # alles andere
 
-                self.GV_SUMME[gvtyp][int(TAXNAME_TO_SCHLUESSELNUMMER[item["tax_name"]])].Brutto += Decimal(
-                    item["total_price"]
-                )
-                self.GV_SUMME[gvtyp][int(TAXNAME_TO_SCHLUESSELNUMMER[item["tax_name"]])].USt += Decimal(
-                    item["total_tax"]
-                )
-                self.GV_SUMME[gvtyp][int(TAXNAME_TO_SCHLUESSELNUMMER[item["tax_name"]])].Netto += Decimal(
-                    item["total_price"]
-                ) - Decimal(item["total_tax"])
+                tax_key = TAXNAME_TO_SCHLUESSELNUMMER[fiscal_tax_name(item["tax_name"], item["tax_rate"])]
+                totals = self.GV_SUMME[gvtyp][tax_key]
+                totals.Brutto += Decimal(item["total_price"])
+                totals.USt += Decimal(item["total_tax"])
+                totals.Netto += Decimal(item["total_price"]) - Decimal(item["total_tax"])
                 e.GV_TYP = gvtyp
 
                 e.GV_NAME = ""
@@ -400,7 +398,7 @@ class Generator:
                 f.Z_NR = Z_NR
                 f.BON_ID = row["id"]
                 f.POS_ZEILE = int(item["item_id"]) + 1
-                f.UST_SCHLUESSEL = TAXNAME_TO_SCHLUESSELNUMMER[item["tax_name"]]
+                f.UST_SCHLUESSEL = tax_key
                 f.POS_BRUTTO = Decimal(item["total_price"])
                 f.POS_UST = Decimal(item["total_tax"])
                 f.POS_NETTO = Decimal(item["total_price"]) - Decimal(item["total_tax"])
@@ -514,13 +512,20 @@ class Generator:
         ### \cashregister.csv ###
 
         ### vat.csv ###
-        for row in await conn.fetch("select name, rate, description from tax_rate where node_id = $1", node.id):
+        exported_keys = set()
+        for row in await conn.fetch(
+            "select name, rate, description from tax_rate where node_id = $1 order by id", node.id
+        ):
+            tax_key = TAXNAME_TO_SCHLUESSELNUMMER[fiscal_tax_name(row["name"], row["rate"])]
+            if tax_key in exported_keys:
+                continue
+            exported_keys.add(tax_key)
             a = Stamm_USt()
             a.Z_KASSE_ID = Z_KASSE_ID
             a.Z_ERSTELLUNG = Z_ERSTELLUNG
             a.Z_NR = Z_NR
 
-            a.UST_SCHLUESSEL = TAXNAME_TO_SCHLUESSELNUMMER[row["name"]]
+            a.UST_SCHLUESSEL = tax_key
             a.UST_SATZ = Decimal(row["rate"] * 100)
             a.UST_BESCHR = row["description"]
             self.c.add(a)

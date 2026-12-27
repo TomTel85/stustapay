@@ -1,7 +1,39 @@
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+
+FiskalyEnvironment = Literal["TEST", "LIVE"]
+
+
+class FiskalyManagementInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    group_id: UUID
+    api_key: SecretStr = Field(min_length=1, max_length=4096)
+    api_secret: SecretStr = Field(min_length=1, max_length=4096)
+
+    @field_validator("api_key", "api_secret")
+    @classmethod
+    def reject_blank(cls, value: SecretStr) -> SecretStr:
+        if not value.get_secret_value().strip():
+            raise ValueError("Both credentials are required")
+        return value
+
+
+class FiskalyManagementStatus(BaseModel):
+    environment: FiskalyEnvironment
+    group_id: UUID | None
+    source: Literal["server", "database", "none"]
+    editable: bool
+
+
+class FiskalyRegisterStatus(BaseModel):
+    till_id: int
+    name: str
+    registered: bool
+    pending: int
+    failed: int
+    signed: int
 
 
 class NewFiskalySite(BaseModel):
@@ -34,7 +66,7 @@ class NewFiskalyProvisioningJob(BaseModel):
     site_id: int
     event_node_id: int
     scope_node_id: int | None = None
-    environment: Literal["TEST", "LIVE"] = "TEST"
+    environment: FiskalyEnvironment = "TEST"
 
 
 class FiskalyProvisioningJob(NewFiskalyProvisioningJob):
@@ -46,3 +78,4 @@ class FiskalyProvisioningJob(NewFiskalyProvisioningJob):
     attempts: int
     paused: bool = False
     month_end_registered_clients: int = 0
+    registers: list[FiskalyRegisterStatus] = Field(default_factory=list)

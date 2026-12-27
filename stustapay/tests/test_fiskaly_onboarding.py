@@ -32,6 +32,8 @@ from stustapay.tse.fiskaly.worker import FiskalyWorker
 from stustapay.tse.signature_processor import SignatureProcessor
 
 provider = cloud_tests.provider
+# The test database, like a deployment, has one provider Group across events.
+PROVIDER_GROUP_ID = uuid4()
 
 
 class ManagementFixture:
@@ -114,7 +116,9 @@ async def setup(config, setup_test_db_pool, auth_service, event_node, global_adm
         secret_key=SecretStr(Fernet.generate_key().decode()),
         puk_directory=tmp_path / "puks",
         environments={
-            "TEST": FiskalyManagementCredentials(group_id=uuid4(), api_key="group-key", api_secret="group-secret")
+            "TEST": FiskalyManagementCredentials(
+                group_id=PROVIDER_GROUP_ID, api_key="group-key", api_secret="group-secret"
+            )
         },
     )
     cfg = config.model_copy(update={"fiskaly": FiskalySettings(management=management)})
@@ -707,13 +711,13 @@ async def test_controller_limit_blocks_before_resource_creation(setup, db_connec
     )
 
 
-async def test_live_provisioning_cannot_start_before_checkout_support(setup, db_connection, global_admin_token):
+async def test_live_provisioning_requires_explicit_pilot(setup, db_connection, global_admin_token):
     service, cfg, remote, site, job = setup
     await db_connection.execute("delete from fiskaly_provisioning_job where id=$1", job.id)
     cfg.fiskaly.management.environments["LIVE"] = cfg.fiskaly.management.environments["TEST"].model_copy(
         update={"environment": "LIVE"}
     )
-    with pytest.raises(InvalidArgument, match="start and end of the fiscal operation"):
+    with pytest.raises(InvalidArgument, match="approved managed NFC pilot"):
         await service.start_provisioning(
             token=global_admin_token,
             node_id=job.event_node_id,

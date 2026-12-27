@@ -786,4 +786,37 @@ import io.ktor.http.ParametersBuilder
             ).wrap()
             }
 
+        /**
+        * POST /order/sale/{uuid}/start
+        * Start the fiscal transaction for a new cart
+        *
+         * @param uuid
+         * @return void
+        */
+        open suspend fun startSale(uuid: java.util.UUID): HttpResponse<Unit> {
+
+            val localVariableAuthNames = listOf<String>("OAuth2PasswordBearer")
+
+            val localVariableBody =
+                    io.ktor.client.utils.EmptyContent
+
+            val localVariableQuery = mutableMapOf<String, List<String>>()
+
+            val localVariableHeaders = mutableMapOf<String, String>()
+
+            val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.POST,
+            "/order/sale/{uuid}/start".replace("{" + "uuid" + "}", "$uuid"),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            )
+
+            return request(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+            ).wrap()
+            }
+
         }

@@ -683,6 +683,7 @@ create trigger fiskaly_site_identity_immutable before update on fiskaly_site
 create or replace function fiskaly_job_identity_immutable() returns trigger as $$
 begin
     if NEW.site_id is distinct from OLD.site_id or NEW.event_node_id is distinct from OLD.event_node_id
+       or NEW.live_till_ids is distinct from OLD.live_till_ids
        or NEW.environment is distinct from OLD.environment
        or (OLD.tse_id is not null and NEW.tse_id is distinct from OLD.tse_id) then
         raise exception 'Persisted Fiskaly onboarding identity is immutable';

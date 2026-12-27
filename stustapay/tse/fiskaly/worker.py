@@ -70,7 +70,7 @@ class FiskalyWorker:
         self._wake.set()
 
     async def resolve_config(self, conn: Connection) -> FiskalyConfig:
-        if self.config.environment == "LIVE":
+        if self.config.environment == "LIVE" and self.tse.fiskaly_job_id is None:
             raise FiskalyError(LIVE_UNAVAILABLE)
         async with conn.transaction():
             row = await conn.fetchrow("select fiskaly_tss_id,status from tse where id=$1 for update", self.tse.id)
@@ -165,7 +165,7 @@ class FiskalyWorker:
                     raise FiskalyError("Fiskaly client binding differs from the persisted identity")
 
     async def configure(self, conn: Connection, signer: FiskalySigner, *, refresh: bool = False):
-        if signer.client.config.environment == "LIVE":
+        if signer.client.config.environment == "LIVE" and self.tse.fiskaly_job_id is None:
             raise FiskalyError(LIVE_UNAVAILABLE)
         current = await conn.fetchrow("select status, serial, public_key from tse where id=$1", self.tse.id)
         if current is None or current["status"] == "disabled":
@@ -514,6 +514,8 @@ class FiskalyWorker:
             if row["signature_status"] != "new" or row["assigned_tse_id"] != self.tse.id:
                 raise FiskalyError("Fiskaly signing request has no valid till assignment")
             checkout = await conn.fetchrow("select * from fiskaly_checkout where sale_uuid=$1", row["uuid"])
+            if self.config.environment == "LIVE" and (checkout is None or checkout["started_at"] is None):
+                raise FiskalyError("LIVE requires a confirmed fiscal start before booking")
             if checkout is not None:
                 if checkout["till_id"] != row["till_id"] or checkout["tse_id"] != self.tse.id:
                     raise FiskalyError("TSE unavailable: checkout was assigned to a different register")
@@ -570,6 +572,8 @@ class FiskalyWorker:
                     order_id,
                 )
             assert flags is not None
+            if not flags["fiskaly_checkout"] and self.config.environment == "LIVE":
+                raise FiskalyError("LIVE cannot start a transaction after booking")
             if flags["fiskaly_checkout"]:
                 result = await signer.sign(request, checkout=True)
             else:

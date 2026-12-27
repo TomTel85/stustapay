@@ -107,6 +107,10 @@ class FiskalyManagementClient:
             self._expires_at = time.monotonic() + max(0, expires_in - 15)
             return token
 
+    async def check_connection(self) -> None:
+        # Authentication validates the environment and Group without creating resources.
+        await self._authenticate()
+
     async def request(
         self,
         method: str,

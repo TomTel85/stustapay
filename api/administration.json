@@ -14305,6 +14305,165 @@
         }
       }
     },
+    "/fiskaly/management": {
+      "get": {
+        "tags": [
+          "fiskaly"
+        ],
+        "summary": "Get Fiskaly Management",
+        "operationId": "get_fiskaly_management",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FiskalyManagementStatus"
+                  },
+                  "type": "array",
+                  "title": "Response Get Fiskaly Management Fiskaly Management Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/fiskaly/management/{environment}/test": {
+      "post": {
+        "tags": [
+          "fiskaly"
+        ],
+        "summary": "Test Fiskaly Management",
+        "operationId": "test_fiskaly_management",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "environment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "TEST",
+                "LIVE"
+              ],
+              "type": "string",
+              "title": "Environment"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/FiskalyManagementInput"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Credentials"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FiskalyManagementStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/fiskaly/management/{environment}": {
+      "put": {
+        "tags": [
+          "fiskaly"
+        ],
+        "summary": "Update Fiskaly Management",
+        "operationId": "update_fiskaly_management",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "environment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "TEST",
+                "LIVE"
+              ],
+              "type": "string",
+              "title": "Environment"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FiskalyManagementInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FiskalyManagementStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/fiskaly/sites/": {
       "get": {
         "tags": [
@@ -17130,6 +17289,84 @@
         ],
         "title": "FindUserTagPayload"
       },
+      "FiskalyManagementInput": {
+        "properties": {
+          "group_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Group Id"
+          },
+          "api_key": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 1,
+            "format": "password",
+            "title": "Api Key",
+            "writeOnly": true
+          },
+          "api_secret": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 1,
+            "format": "password",
+            "title": "Api Secret",
+            "writeOnly": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "group_id",
+          "api_key",
+          "api_secret"
+        ],
+        "title": "FiskalyManagementInput"
+      },
+      "FiskalyManagementStatus": {
+        "properties": {
+          "environment": {
+            "type": "string",
+            "enum": [
+              "TEST",
+              "LIVE"
+            ],
+            "title": "Environment"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "server",
+              "database",
+              "none"
+            ],
+            "title": "Source"
+          },
+          "editable": {
+            "type": "boolean",
+            "title": "Editable"
+          }
+        },
+        "type": "object",
+        "required": [
+          "environment",
+          "group_id",
+          "source",
+          "editable"
+        ],
+        "title": "FiskalyManagementStatus"
+      },
       "FiskalyProvisioningJob": {
         "properties": {
           "site_id": {
@@ -17215,6 +17452,13 @@
             "type": "integer",
             "title": "Month End Registered Clients",
             "default": 0
+          },
+          "registers": {
+            "items": {
+              "$ref": "#/components/schemas/FiskalyRegisterStatus"
+            },
+            "type": "array",
+            "title": "Registers"
           }
         },
         "type": "object",
@@ -17227,6 +17471,44 @@
           "attempts"
         ],
         "title": "FiskalyProvisioningJob"
+      },
+      "FiskalyRegisterStatus": {
+        "properties": {
+          "till_id": {
+            "type": "integer",
+            "title": "Till Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "registered": {
+            "type": "boolean",
+            "title": "Registered"
+          },
+          "pending": {
+            "type": "integer",
+            "title": "Pending"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "signed": {
+            "type": "integer",
+            "title": "Signed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "till_id",
+          "name",
+          "registered",
+          "pending",
+          "failed",
+          "signed"
+        ],
+        "title": "FiskalyRegisterStatus"
       },
       "FiskalySite": {
         "properties": {

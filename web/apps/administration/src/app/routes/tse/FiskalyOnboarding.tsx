@@ -1,6 +1,10 @@
 import {
   Alert,
   Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   FormControl,
   InputLabel,
   MenuItem,
@@ -49,6 +53,9 @@ export const FiskalyOnboarding: React.FC = () => {
   const { refetch: refetchTses } = useListTsesQuery({ nodeId: currentNode.id });
   const { data: sites = [], isLoading, error, refetch } = useListFiskalySitesQuery({ nodeId: currentNode.id });
   const [selectedSiteId, setSelectedSiteId] = React.useState<number | "">("");
+  const [environment, setEnvironment] = React.useState<"TEST" | "LIVE">("TEST");
+  const [scopeId, setScopeId] = React.useState(currentNode.id);
+  const [confirmation, setConfirmation] = React.useState<FiskalyProvisioningJob | "start" | null>(null);
   const [addingSite, setAddingSite] = React.useState(false);
   const [actionError, setActionError] = React.useState(false);
   const [site, setSite] = React.useState<CreateFiskalySite>(() => emptySite(currentNode));
@@ -65,10 +72,24 @@ export const FiskalyOnboarding: React.FC = () => {
     node.children.forEach(collectCustomerNodes);
   };
   collectCustomerNodes(root);
-  const { data: jobs = [], refetch: refetchJobs, error: jobsError } = useGetFiskalySiteStatusQuery(
+  const scopeNodes: NodeSeenByUser[] = [];
+  const collectScopes = (node: NodeSeenByUser) => {
+    scopeNodes.push(node);
+    node.children.forEach(collectScopes);
+  };
+  collectScopes(currentNode);
+  const scopeName = (id: number) => scopeNodes.find((node) => node.id === id)?.name ?? String(id);
+  const targetId =
+    confirmation && confirmation !== "start" ? (confirmation.scope_node_id ?? confirmation.event_node_id) : scopeId;
+  const {
+    currentData: currentJobs,
+    refetch: refetchJobs,
+    error: jobsError,
+  } = useGetFiskalySiteStatusQuery(
     { nodeId: currentNode.id, siteId: selectedSiteId as number },
     { skip: selectedSiteId === "", pollingInterval: 5000 }
   );
+  const jobs = currentJobs ?? [];
 
   React.useEffect(() => {
     const readyJobs = jobs.filter((job) => job.status === "ready" && job.tse_id != null);
@@ -81,6 +102,9 @@ export const FiskalyOnboarding: React.FC = () => {
 
   React.useEffect(() => {
     setSelectedSiteId("");
+    setScopeId(currentNode.id);
+    setEnvironment("TEST");
+    setConfirmation(null);
     setAddingSite(false);
     setActionError(false);
     setSite(emptySite(currentNode));
@@ -108,8 +132,8 @@ export const FiskalyOnboarding: React.FC = () => {
         newFiskalyProvisioningJob: {
           site_id: selectedSite.id,
           event_node_id: eventNodeId,
-          ...(eventNodeId !== currentNode.id ? { scope_node_id: currentNode.id } : {}),
-          environment: "TEST",
+          ...(eventNodeId !== scopeId ? { scope_node_id: scopeId } : {}),
+          environment,
         },
       }).unwrap();
       await refetchJobs();
@@ -138,10 +162,11 @@ export const FiskalyOnboarding: React.FC = () => {
     }
   };
 
-  const changeField = (field: "name" | "operator_name" | "address_line1" | "zip" | "town" | "vat_id") =>
+  const changeField =
+    (field: "name" | "operator_name" | "address_line1" | "zip" | "town" | "vat_id") =>
     (event: React.ChangeEvent<HTMLInputElement>) => {
-    setSite((current) => ({ ...current, [field]: event.target.value }));
-  };
+      setSite((current) => ({ ...current, [field]: event.target.value }));
+    };
 
   const translateStep = (step: string) => {
     const key = `tse.fiskalyOnboarding.step.${step}`;
@@ -173,11 +198,15 @@ export const FiskalyOnboarding: React.FC = () => {
               labelId="fiskaly-site-label"
               label={t("tse.fiskalyOnboarding.site")}
               value={selectedSiteId}
-              onChange={(event) => setSelectedSiteId(event.target.value === "" ? "" : Number(event.target.value))}
+              onChange={(event) => {
+                setSelectedSiteId(event.target.value === "" ? "" : Number(event.target.value));
+                setEnvironment("TEST");
+                setConfirmation(null);
+              }}
             >
               {sites.map((entry) => (
                 <MenuItem key={entry.id} value={entry.id}>
-                  {entry.name} — {entry.operator_name} ({entry.town})
+                  {entry.name} (ID {entry.id}) — {entry.operator_name} ({entry.town})
                 </MenuItem>
               ))}
             </Select>
@@ -185,13 +214,62 @@ export const FiskalyOnboarding: React.FC = () => {
         )}
 
         {!canView && <Alert severity="info">{t("tse.fiskalyOnboarding.noAccess")}</Alert>}
+        {showActions && eventNodeId != null && (
+          <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+            <FormControl fullWidth>
+              <InputLabel id="fiskaly-scope-label">{t("tse.fiskalyOnboarding.scope")}</InputLabel>
+              <Select
+                labelId="fiskaly-scope-label"
+                label={t("tse.fiskalyOnboarding.scope")}
+                value={scopeId}
+                onChange={(event) => {
+                  setScopeId(Number(event.target.value));
+                  setEnvironment("TEST");
+                  setConfirmation(null);
+                }}
+              >
+                {scopeNodes.map((node) => (
+                  <MenuItem key={node.id} value={node.id}>
+                    {node.name} ({node.id})
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            <FormControl fullWidth>
+              <InputLabel id="fiskaly-environment-label">{t("tse.fiskalyOnboarding.environment")}</InputLabel>
+              <Select
+                labelId="fiskaly-environment-label"
+                label={t("tse.fiskalyOnboarding.environment")}
+                value={environment}
+                onChange={(event) => {
+                  setEnvironment(event.target.value as "TEST" | "LIVE");
+                  setConfirmation(null);
+                }}
+              >
+                <MenuItem value="TEST">TEST</MenuItem>
+                <MenuItem value="LIVE">LIVE</MenuItem>
+              </Select>
+            </FormControl>
+          </Stack>
+        )}
         {showActions && (
           <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
             <Button variant="outlined" onClick={() => setAddingSite((open) => !open)}>
               {addingSite ? t("cancel") : t("tse.fiskalyOnboarding.addSite")}
             </Button>
-            <Button variant="contained" disabled={!selectedSite || eventNodeId == null || busy} onClick={() => void handleStart()}>
-              {t("tse.fiskalyOnboarding.startTest")}
+            <Button
+              variant="contained"
+              disabled={
+                !selectedSite ||
+                eventNodeId == null ||
+                busy ||
+                !currentJobs ||
+                !!jobsError ||
+                jobs.some((job) => (job.scope_node_id ?? job.event_node_id) === scopeId)
+              }
+              onClick={() => (environment === "LIVE" ? setConfirmation("start") : void handleStart())}
+            >
+              {t(environment === "LIVE" ? "tse.fiskalyOnboarding.startLive" : "tse.fiskalyOnboarding.startTest")}
             </Button>
           </Stack>
         )}
@@ -205,25 +283,71 @@ export const FiskalyOnboarding: React.FC = () => {
                 labelId="fiskaly-customer-node-label"
                 label={t("tse.fiskalyOnboarding.customer")}
                 value={site.customer_node_id || ""}
-                onChange={(event) => setSite((current) => ({ ...current, customer_node_id: Number(event.target.value) }))}
+                onChange={(event) =>
+                  setSite((current) => ({ ...current, customer_node_id: Number(event.target.value) }))
+                }
               >
                 {customerNodes.map((node) => (
-                  <MenuItem key={node.id} value={node.id}>{node.name}</MenuItem>
+                  <MenuItem key={node.id} value={node.id}>
+                    {node.name}
+                  </MenuItem>
                 ))}
               </Select>
             </FormControl>
-            <TextField required label={t("tse.fiskalyOnboarding.siteName")} value={site.name} onChange={changeField("name")} />
-            <TextField required label={t("tse.fiskalyOnboarding.operator")} value={site.operator_name} onChange={changeField("operator_name")} />
-            <TextField required label={t("tse.fiskalyOnboarding.address")} value={site.address_line1} onChange={changeField("address_line1")} />
+            <TextField
+              required
+              label={t("tse.fiskalyOnboarding.siteName")}
+              value={site.name}
+              onChange={changeField("name")}
+            />
+            <TextField
+              required
+              label={t("tse.fiskalyOnboarding.operator")}
+              value={site.operator_name}
+              onChange={changeField("operator_name")}
+            />
+            <TextField
+              required
+              label={t("tse.fiskalyOnboarding.address")}
+              value={site.address_line1}
+              onChange={changeField("address_line1")}
+            />
             <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
-              <TextField required label={t("tse.fiskalyOnboarding.zip")} value={site.zip} onChange={changeField("zip")} />
-              <TextField required label={t("tse.fiskalyOnboarding.town")} value={site.town} onChange={changeField("town")} />
-              <TextField required label={t("tse.fiskalyOnboarding.countryCode")} value={site.country_code ?? "DEU"} disabled />
+              <TextField
+                required
+                label={t("tse.fiskalyOnboarding.zip")}
+                value={site.zip}
+                onChange={changeField("zip")}
+              />
+              <TextField
+                required
+                label={t("tse.fiskalyOnboarding.town")}
+                value={site.town}
+                onChange={changeField("town")}
+              />
+              <TextField
+                required
+                label={t("tse.fiskalyOnboarding.countryCode")}
+                value={site.country_code ?? "DEU"}
+                disabled
+              />
             </Stack>
-            <TextField label={t("tse.fiskalyOnboarding.vatId")} value={site.vat_id ?? ""} onChange={changeField("vat_id")} />
+            <TextField
+              label={t("tse.fiskalyOnboarding.vatId")}
+              value={site.vat_id ?? ""}
+              onChange={changeField("vat_id")}
+            />
             <Button
               variant="contained"
-              disabled={busy || !site.customer_node_id || !site.name.trim() || !site.operator_name.trim() || !site.address_line1.trim() || !site.zip.trim() || !site.town.trim()}
+              disabled={
+                busy ||
+                !site.customer_node_id ||
+                !site.name.trim() ||
+                !site.operator_name.trim() ||
+                !site.address_line1.trim() ||
+                !site.zip.trim() ||
+                !site.town.trim()
+              }
               onClick={() => void handleCreateSite()}
             >
               {t("tse.fiskalyOnboarding.saveSite")}
@@ -246,13 +370,38 @@ export const FiskalyOnboarding: React.FC = () => {
                       {t(job.paused ? "tse.fiskalyOnboarding.resume" : "tse.fiskalyOnboarding.pause")}
                     </Button>
                   )}
-                  {job.last_error && <Alert severity="error" sx={{ py: 0 }}>{job.last_error}</Alert>}
-                  {showActions && !jobIsActive(job) && job.status !== "ready" && job.environment === "TEST" && (
-                    <Button disabled={busy} onClick={() => void handleRetry(job.id)}>
+                  {job.last_error && (
+                    <Alert severity="error" sx={{ py: 0 }}>
+                      {job.last_error}
+                    </Alert>
+                  )}
+                  {showActions && !jobIsActive(job) && job.status !== "ready" && (
+                    <Button
+                      disabled={busy}
+                      onClick={() => (job.environment === "LIVE" ? setConfirmation(job) : void handleRetry(job.id))}
+                    >
                       {t("tse.fiskalyOnboarding.retry")}
                     </Button>
                   )}
                 </Stack>
+                <Typography variant="body2">
+                  {t("tse.fiskalyOnboarding.jobScope")}: {scopeName(job.scope_node_id ?? job.event_node_id)} (
+                  {job.scope_node_id ?? job.event_node_id})
+                </Typography>
+                {job.registers?.map((register) => (
+                  <Typography key={register.till_id} variant="body2">
+                    {register.name} ({register.till_id}) ·{" "}
+                    {t(
+                      register.registered ? "tse.fiskalyOnboarding.registered" : "tse.fiskalyOnboarding.notRegistered"
+                    )}{" "}
+                    ·{" "}
+                    {t("tse.fiskalyOnboarding.signatures", {
+                      pending: register.pending,
+                      failed: register.failed,
+                      signed: register.signed,
+                    })}
+                  </Typography>
+                ))}
                 {(job.month_end_registered_clients ?? 0) > 0 && (
                   <Alert severity="warning" sx={{ mt: 1 }}>
                     {t("tse.fiskalyOnboarding.monthEndWarning", { count: job.month_end_registered_clients })}
@@ -264,6 +413,30 @@ export const FiskalyOnboarding: React.FC = () => {
         )}
         {jobsError && <Alert severity="error">{t("tse.fiskalyOnboarding.statusError")}</Alert>}
       </Stack>
+      <Dialog open={confirmation != null} onClose={() => setConfirmation(null)}>
+        <DialogTitle>{t("tse.fiskalyOnboarding.confirmLiveTitle")}</DialogTitle>
+        <DialogContent>
+          {t("tse.fiskalyOnboarding.confirmLive", {
+            operator: selectedSite?.operator_name,
+            siteId: selectedSite?.id,
+            target: scopeName(targetId),
+            id: targetId,
+          })}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirmation(null)}>{t("cancel")}</Button>
+          <Button
+            onClick={() => {
+              const action = confirmation;
+              setConfirmation(null);
+              if (action === "start") void handleStart();
+              else if (action) void handleRetry(action.id);
+            }}
+          >
+            {t("tse.fiskalyOnboarding.confirmLiveAction")}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Paper>
   );
 };

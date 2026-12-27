@@ -2,7 +2,7 @@ import logging
 from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Dict, Optional, Set
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import asyncpg
 from pydantic import BaseModel
@@ -103,6 +103,7 @@ from stustapay.core.service.tree.common import (
 
 from ..till.common import get_cash_register_account_id
 from .booking import BookingIdentifier, NewLineItem, book_order, cents
+from .fiscal import queue_checkout, require_live_checkout, wait_for_start
 from .offline import OfflineOrderMixin, json_object
 from .stats import OrderStatsService
 from .voucher import VoucherService
@@ -794,6 +795,38 @@ class OrderService(OfflineOrderMixin, Service[Config]):
 
     @with_db_transaction
     @requires_terminal(user_privileges=[Privilege.can_book_orders])
+    async def _queue_sale(
+        self,
+        *,
+        conn: Connection,
+        current_terminal: CurrentTerminal,
+        current_till: Till,
+        order_uuid: UUID,
+        cancel_order_id: int | None = None,
+    ) -> UUID | None:
+        if cancel_order_id is not None:
+            if not await conn.fetchval(
+                "select exists(select 1 from fiskaly_checkout_register where till_id=$1)", current_till.id
+            ):
+                return None
+            if not await conn.fetchval(
+                "select exists(select 1 from ordr where id=$1 and till_id=$2 and order_type='sale' "
+                "and payment_method='tag' and not exists(select 1 from ordr where cancels_order=$1))",
+                cancel_order_id,
+                current_till.id,
+            ):
+                raise InvalidArgument("Cancel the NFC sale at its original register")
+        return await queue_checkout(conn, current_till.id, current_terminal.id, order_uuid)
+
+    async def start_sale(self, *, token: str, order_uuid: UUID) -> None:
+        tx = await self._queue_sale(  # pylint: disable=unexpected-keyword-arg, missing-kwoa
+            token=token, order_uuid=order_uuid
+        )
+        assert tx is not None
+        await wait_for_start(self.db_pool, order_uuid, tx)
+
+    @with_db_transaction
+    @requires_terminal(user_privileges=[Privilege.can_book_orders])
     async def check_sale(
         self, *, conn: Connection, current_till: Till, current_terminal: CurrentTerminal, node: Node, new_sale: NewSale
     ) -> PendingSale:
@@ -821,12 +854,14 @@ class OrderService(OfflineOrderMixin, Service[Config]):
             conn=conn, event_settings=event_settings, node=node, till=current_till, new_sale=internal_new_sale
         )
         if current_till.tse_id is not None:
+            await require_live_checkout(conn, current_till.id, new_sale.uuid, OrderType.sale, new_sale.payment_method)
             await conn.execute(
                 "insert into fiskaly_checkout(sale_uuid,till_id,terminal_id,tse_id,client_id,transaction_id) "
                 "select $1,$2,$3,b.tse_id,b.client_id,gen_random_uuid() from fiskaly_client_binding b "
                 "join tse t on t.id=b.tse_id join fiskaly_client c on c.id=b.client_id "
+                "left join fiskaly_provisioning_job j on j.id=t.fiskaly_job_id "
                 "where b.till_id=$2 and b.tse_id=$4 and b.registered and t.status='active' "
-                "and (t.fiskaly_job_id is null or (c.registered and exists("
+                "and (t.fiskaly_job_id is null or (j.environment='TEST' and c.registered and exists("
                 "select 1 from fiskaly_managed_till m where m.till_id=b.till_id and m.tse_id=b.tse_id and m.active))) "
                 "and not exists(select 1 from ordr where uuid=$1) "
                 "on conflict(sale_uuid) do nothing",
@@ -1289,6 +1324,7 @@ class OrderService(OfflineOrderMixin, Service[Config]):
         till_id: int,
         node: Node,
         order_id: int,
+        checkout_uuid: UUID | None = None,
     ):
         is_order_cancelled = await conn.fetchval(
             "select true "
@@ -1305,6 +1341,11 @@ class OrderService(OfflineOrderMixin, Service[Config]):
         order = await fetch_order_at_node(conn=conn, node=node, order_id=order_id)
         if order is None:
             raise InvalidArgument("Order does not exist")
+        if order.till_id != till_id and await conn.fetchval(
+            "select exists(select 1 from fiskaly_provisioning_job where environment='LIVE' and $1=any(live_till_ids))",
+            order.till_id,
+        ):
+            raise InvalidArgument("Cancel the NFC sale at its original register")
         if order.order_type != OrderType.sale:
             raise InvalidArgument("Can only cancel sales")
         if order.payment_method != PaymentMethod.tag:
@@ -1324,6 +1365,7 @@ class OrderService(OfflineOrderMixin, Service[Config]):
         order_info = await book_order(
             conn=conn,
             order_type=OrderType.cancel_sale,
+            uuid=checkout_uuid,
             cashier_id=current_user.id,
             till_id=till_id,
             customer_account_id=order.customer_account_id,
@@ -1351,13 +1393,43 @@ class OrderService(OfflineOrderMixin, Service[Config]):
                 transaction["vouchers"],
             )
 
+    async def cancel_sale(self, *, token: str, order_id: int) -> None:
+        sale_id = uuid4()
+        tx = await self._queue_sale(  # pylint: disable=unexpected-keyword-arg, missing-kwoa
+            token=token, order_uuid=sale_id, cancel_order_id=order_id
+        )
+        try:
+            if tx is not None:
+                await wait_for_start(self.db_pool, sale_id, tx)
+            await self._cancel_terminal_sale(  # pylint: disable=unexpected-keyword-arg, missing-kwoa
+                token=token, order_id=order_id, checkout_uuid=sale_id if tx else None
+            )
+        except Exception:
+            if tx is not None:
+                await self.cancel_pending_order(  # pylint: disable=unexpected-keyword-arg, missing-kwoa
+                    token=token, order_uuid=sale_id, allow_checkout=True
+                )
+            raise
+
     @with_db_transaction(read_only=False)
     @requires_terminal(user_privileges=[Privilege.can_book_orders])
-    async def cancel_sale(
-        self, *, conn: Connection, node: Node, current_till: Till, current_user: CurrentUser, order_id: int
+    async def _cancel_terminal_sale(
+        self,
+        *,
+        conn: Connection,
+        node: Node,
+        current_till: Till,
+        current_user: CurrentUser,
+        order_id: int,
+        checkout_uuid: UUID | None,
     ):
         await self._cancel_sale(
-            conn=conn, node=node, till_id=current_till.id, current_user=current_user, order_id=order_id
+            conn=conn,
+            node=node,
+            till_id=current_till.id,
+            current_user=current_user,
+            order_id=order_id,
+            checkout_uuid=checkout_uuid,
         )
 
     @with_db_transaction(read_only=False)

@@ -17,6 +17,7 @@ import { useQueryVar } from "@stustapay/utils";
 import { TabGlobalEmail } from "./TabGlobalEmail";
 import { TabGlobalSumUp } from "./TabGlobalSumUp";
 import { TabNodeSumUp } from "./TabNodeSumUp";
+import { TabGlobalFiskaly } from "./TabGlobalFiskaly";
 import { TabGlobalFaq } from "./TabGlobalFaq";
 import { TabGlobalPrivacyPolicy } from "./TabGlobalPrivacyPolicy";
 
@@ -153,6 +154,7 @@ export const NodeSettings: React.FC = () => {
                 {canConfigureSumupLink && <Tab label={t("settings.sumup.connectionTabLabel")} value="sumupConnection" />}
                 {currentNode.id === 0 && <Tab label={t("settings.sumup.globalTabLabel")} value="sumupGlobal" />}
                 {currentNode.id === 0 && canManageGlobalEmail && <Tab label={t("settings.email.tabLabel")} value="email" />}
+                {currentNode.id === 0 && canManageNodeAdministration && <Tab label={t("settings.fiskaly.tabLabel")} value="fiskaly" />}
                 {currentNode.id === 0 && canManageNodeAdministration && <Tab label={t("settings.faq.tabLabel")} value="faq" />}
                 {currentNode.id === 0 && canManageNodeAdministration && (
                   <Tab label={t("settings.privacyPolicy.tabLabel")} value="privacyPolicy" />
@@ -175,6 +177,11 @@ export const NodeSettings: React.FC = () => {
             {currentNode.id === 0 && canManageGlobalEmail && (
               <TabPanel value="email">
                 <TabGlobalEmail />
+              </TabPanel>
+            )}
+            {currentNode.id === 0 && canManageNodeAdministration && (
+              <TabPanel value="fiskaly">
+                <TabGlobalFiskaly />
               </TabPanel>
             )}
             {currentNode.id === 0 && canManageNodeAdministration && (

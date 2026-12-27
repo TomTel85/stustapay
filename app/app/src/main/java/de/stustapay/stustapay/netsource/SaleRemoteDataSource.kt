@@ -15,6 +15,10 @@ import javax.inject.Inject
 class SaleRemoteDataSource @Inject constructor(
     private val terminalApiAccessor: TerminalApiAccessor
 ) {
+    suspend fun startSale(uuid: UUID): Response<Unit> {
+        return terminalApiAccessor.execute { it.order()?.startSale(uuid) }
+    }
+
     suspend fun checkSale(newOrder: NewSale): Response<PendingSale> {
         return terminalApiAccessor.execute { it.order()?.checkSale(newOrder) }
     }

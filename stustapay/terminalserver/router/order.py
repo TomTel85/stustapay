@@ -61,6 +61,11 @@ async def offline_booking_status(order_uuid: UUID, token: CurrentAuthToken, orde
     return await order_service.offline_booking_status(token=token, order_uuid=order_uuid)
 
 
+@router.post("/sale/{uuid}/start", summary="Start the fiscal transaction for a new cart", status_code=204)
+async def start_sale(uuid: UUID, token: CurrentAuthToken, order_service: ContextOrderService) -> None:
+    await order_service.start_sale(token=token, order_uuid=uuid)
+
+
 @router.post("/check-sale", summary="check if a sale is valid", response_model=PendingSale)
 async def check_sale(
     sale: NewSale,

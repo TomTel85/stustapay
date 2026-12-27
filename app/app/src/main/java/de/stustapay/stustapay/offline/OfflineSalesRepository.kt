@@ -85,6 +85,7 @@ private fun TerminalConfig.saleAssignment() = SaleAssignment(
 
 /** Names alone cannot identify an event. Old saved configurations use a conservative name fallback. */
 private fun preparedAssignmentMatches(snapshot: PreparedOfflineSnapshot, prepared: TerminalConfig, current: TerminalConfig): Boolean {
+    if (current.till?.fiskalyCheckoutRequired == true) return false
     if (current.mode != TerminalMode.till || prepared.mode != TerminalMode.till ||
         current.id.toString() != snapshot.terminalId.toString() || prepared.id != current.id ||
         current.till?.id?.toString() != snapshot.tillId.toString() || prepared.till?.id != current.till?.id ||
