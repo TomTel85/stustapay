@@ -48,6 +48,10 @@ If migration fails, services remain stopped and the command prints their state. 
 
 ## Initial Fiskaly rollout
 
+For the in-place virtualenv deployment, use [stustapay-tse-controller.service](stustapay-tse-controller.service). Verify the runtime user, repository path, Python executable, configuration file and PUK directory against the target. Install the unit under `/etc/systemd/system`, reload systemd and include it in the target environment's `BACKEND_SERVICES` so database migrations stop all five services. Enable startup on boot once the controller is verified. For the Debian package use its packaged unit instead. Run only one controller per database.
+
+Before starting the controller, review queued provisioning jobs and pending signatures. Startup resumes eligible jobs and handles interrupted requests. Check the timestamp and `healthy` flag in `/run/stustapay-tse-controller/tses.json` after startup. This check covers database connectivity and schema revision. Verify TSE and client registration separately.
+
 The normal deployment leaves the server configuration alone. For the first setup only, set `DEPLOY_FISKALY_INIT=true` on both dry-run and deploy. Prepare two private files beside the server configuration, using the same filename with the suffixes `.before-fiskaly` (exact backup) and `.fiskaly-ready` (candidate with only the new management block). Keep both at mode 0600. The runtime user must own the candidate and the private PUK directory. The helper validates the candidate with the updated backend before migration and activates it atomically after migration. Keep the backup protected. Omit the flag for subsequent deployments. See [Fiskaly operations](../docs/fiskaly-operations.md).
 
 The one-time transition from the pre-cleanup release checks the exact old file tree, the sanitized base commit, ancestry and changes outside development metadata before aligning the checkout. Normal updates remain fast-forward only.
