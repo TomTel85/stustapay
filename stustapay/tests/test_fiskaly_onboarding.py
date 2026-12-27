@@ -2,6 +2,7 @@
 
 # pylint: disable=redefined-outer-name,unexpected-keyword-arg,missing-kwoa
 import asyncio
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
@@ -30,10 +31,35 @@ from stustapay.tse.fiskaly.secrets import CredentialVault
 from stustapay.tse.fiskaly.signing import FiskalySigner
 from stustapay.tse.fiskaly.worker import FiskalyWorker
 from stustapay.tse.signature_processor import SignatureProcessor
+from stustapay.tse.wrapper import TSEWrapper
 
 provider = cloud_tests.provider
 # The test database, like a deployment, has one provider Group across events.
 PROVIDER_GROUP_ID = uuid4()
+
+
+async def test_cloud_hook_skips_unassigned_order_backlog(config, setup_test_db_pool, monkeypatch):
+    processor = SignatureProcessor(config)
+    processor.db_pool = setup_test_db_pool
+    assignments = []
+
+    async def assign():
+        assignments.append(True)
+
+    monkeypatch.setattr(processor, "_assign_hardware_tills", assign)
+    await processor.handle_hook(None)
+    cloud = Mock(spec=FiskalyWorker)
+    processor.tses[1] = cloud
+    await processor.handle_hook(None)
+    assert not assignments
+    cloud.notify_maybe_orders_available.assert_called_once_with()
+
+    hardware = Mock(spec=TSEWrapper)
+    processor.tses[2] = hardware
+    await processor.handle_hook(None)
+    assert assignments == [True]
+    hardware.notify_maybe_orders_available.assert_called_once_with()
+    assert cloud.notify_maybe_orders_available.call_count == 2
 
 
 class ManagementFixture:

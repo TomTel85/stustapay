@@ -135,13 +135,20 @@ class SignatureProcessor:
         del payload  # unused
         LOGGER.info("tse_signature hook")
 
-        # check if it is from a till without an assigned TSE
+        # Fiskaly binds its own tills. Only hardware workers need automatic assignment.
+        if any(isinstance(worker, TSEWrapper) for worker in self.tses.values()):
+            await self._assign_hardware_tills()
+        for worker in self.tses.values():
+            worker.notify_maybe_orders_available()
+
+    async def _assign_hardware_tills(self) -> None:
+        assert self.db_pool is not None
         async with contextlib.AsyncExitStack() as aes:
             psql: Connection = await aes.enter_async_context(self.db_pool.acquire())
 
             feral_till_id_rows = await psql.fetch(
                 """
-                    select
+                    select distinct
                         till.id as till_id
                     from
                         tse_signature
@@ -195,7 +202,3 @@ class SignatureProcessor:
                         # Cloud bindings are explicit and may be established by a
                         # starting worker. Do not fail every event or invent TSE 1.
                         LOGGER.warning("Leaving unassigned signing requests queued for explicit TSE configuration")
-
-        # notify all TSEs
-        for tse in self.tses.values():
-            tse.notify_maybe_orders_available()
