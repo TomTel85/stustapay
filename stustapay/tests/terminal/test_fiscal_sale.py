@@ -5,7 +5,7 @@ import asyncio
 from uuid import uuid4
 
 import pytest
-from sftkit.error import InvalidArgument
+from sftkit.error import InvalidArgument, Unauthorized
 
 from stustapay.bon.bon import fetch_order
 from stustapay.core.schema.fiskaly import NewFiskalyProvisioningJob
@@ -15,8 +15,10 @@ from stustapay.core.schema.tse import Tse
 from stustapay.dsfinvk.generator import Generator
 from stustapay.tests import test_fiskaly_onboarding as onboarding
 from stustapay.tests.terminal import test_sale
+from stustapay.tse.fiskaly.client import FiskalyClient
 from stustapay.tse.fiskaly.config import FiskalyLivePilot
 from stustapay.tse.fiskaly.onboarding import FiskalyOnboardingRunner, resolve_managed_config
+from stustapay.tse.fiskaly.signing import FiskalySigner
 from stustapay.tse.fiskaly.worker import FiskalyWorker
 
 setup = onboarding.setup
@@ -94,18 +96,53 @@ async def test_live_nfc_pilot(
         "update till set node_id=$1,active_profile_id=$2 where id=$3", scope.id, till.active_profile_id, spare_id
     )
     provider.master["_env"] = "LIVE"
+    # All five logical terminals are assigned but the devices have not arrived.
+    devices = [await conn.fetchval("select terminal_id from till where id=$1", tid) for tid in ids]
+    await conn.execute(
+        "update terminal set session_uuid=null,registration_uuid=gen_random_uuid() where id=any($1::bigint[])",
+        devices,
+    )
     job = await service.start_provisioning(token=global_admin_token, node_id=node_id, request=request)
     await FiskalyOnboardingRunner(config).process(conn, job.id)
     state = await conn.fetchrow("select * from fiskaly_provisioning_job where id=$1", job.id)
     assert state["status"] == "ready", state["last_error"]
-    assert len(provider.created_clients) == 5
+    assert not provider.created_clients
     assert not (await terminal_service.get_terminal_config(token=spare)).till.fiskaly_checkout_required
     assert not (await terminal_service.get_terminal_config(token=topup)).till.fiskaly_checkout_required
     with pytest.raises(InvalidArgument):
         await order_service.start_sale(token=topup, order_uuid=uuid4())
-    assert (await terminal_service.get_terminal_config(token=terminal_token)).till.fiskaly_checkout_required
     tse = await conn.fetch_one(Tse, "select * from tse where id=$1", state["tse_id"])
-    worker = FiskalyWorker(tse, await resolve_managed_config(conn, config, job.id))
+    cloud = await resolve_managed_config(conn, config, job.id)
+    worker = FiskalyWorker(tse, cloud)
+
+    async def issue(device):
+        token, _ = await terminal_service.issue_headwind_terminal_token(
+            token=global_admin_token, node_id=node_id, terminal_id=device
+        )
+        return token
+
+    tokens = [await issue(device) for device in devices]
+    async with FiskalyClient(cloud) as client:
+        signer = FiskalySigner(client)
+        await worker.configure(conn, signer, refresh=True)
+        assert not provider.created_clients  # Issuance alone is not device contact.
+        assert (await terminal_service.get_terminal_config(token=tokens[0])).till.fiskaly_checkout_required
+        stale = tokens[0]
+        terminal_token = tokens[0] = await issue(devices[0])
+        with pytest.raises(Unauthorized):
+            await terminal_service.get_terminal_config(token=stale)
+        await worker.configure(conn, signer, refresh=True)
+        assert not provider.created_clients
+        for _ in range(2):
+            assert (await terminal_service.get_terminal_config(token=terminal_token)).till.fiskaly_checkout_required
+        with pytest.raises(InvalidArgument, match="register or checkout unavailable"):
+            await order_service.start_sale(token=terminal_token, order_uuid=uuid4())
+        await worker.configure(conn, signer, refresh=True)
+        assert len(provider.created_clients) == 1
+        for token in tokens[1:]:
+            assert (await terminal_service.get_terminal_config(token=token)).till.fiskaly_checkout_required
+        await worker.configure(conn, signer, refresh=True)
+        assert len(provider.created_clients) == 5
     worker.start(setup_test_db_pool)
     try:
         sale = NewSale(

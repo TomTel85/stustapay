@@ -511,7 +511,8 @@ select t.id as till_id, j.tse_id, j.id as job_id,
        and t.terminal_id is not null
        and (j.environment='TEST' or (e.end_date is not null and exists (
            select 1 from fiskaly_nfc_till ft join terminal d on d.id=ft.terminal_id
-           where ft.id=t.id and d.session_uuid is not null and n.event_node_id=j.event_node_id
+           join fiskaly_terminal_session fs on fs.till_id=ft.id and fs.terminal_id=d.id and fs.session_uuid=d.session_uuid
+           where ft.id=t.id and n.event_node_id=j.event_node_id
        ))) as active,
        coalesce(e.end_date + interval '47 hours' <= now(), false) as deregistration_due
 from till t

@@ -668,9 +668,30 @@ class TerminalService(Service[Config]):
             )
         return available_roles
 
+    async def get_terminal_config(self, *, token: str) -> TerminalConfig | None:
+        config = await self._get_terminal_config(token=token)  # pylint: disable=missing-kwoa,unexpected-keyword-arg
+        if config is not None and config.till is not None and config.till.fiskaly_checkout_required:
+            # Headwind creates the session before pushing it. Only the authenticated
+            # device fetching its checkout configuration may qualify this session.
+            identity = self.auth_service.decode_terminal_jwt_payload(token)
+            assert identity is not None
+            await self.db_pool.execute(
+                "insert into fiskaly_terminal_session as fs (till_id,terminal_id,session_uuid) "
+                "select t.id,d.id,d.session_uuid from fiskaly_nfc_till t join terminal d on d.id=t.terminal_id "
+                "where t.id=$1 and d.id=$2 and d.session_uuid=$3 and exists ("
+                "select 1 from fiskaly_provisioning_job where environment='LIVE' and t.id=any(live_till_ids)) "
+                "for share of d on conflict (till_id) do update set "
+                "terminal_id=excluded.terminal_id,session_uuid=excluded.session_uuid "
+                "where (fs.terminal_id,fs.session_uuid) is distinct from (excluded.terminal_id,excluded.session_uuid)",
+                config.till.id,
+                identity.terminal_id,
+                identity.session_uuid,
+            )
+        return config
+
     @with_db_transaction(read_only=True)
     @requires_terminal(requires_till=False)
-    async def get_terminal_config(
+    async def _get_terminal_config(
         self, *, conn: Connection, current_terminal: CurrentTerminal
     ) -> TerminalConfig | None:
         event_node = await fetch_event_node_for_node(conn=conn, node_id=current_terminal.node_id)
