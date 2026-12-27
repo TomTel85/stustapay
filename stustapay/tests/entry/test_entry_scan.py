@@ -140,6 +140,7 @@ async def test_parent_terminal_can_use_child_entry_area(
     registration = await terminal_service.register_terminal(registration_uuid=str(terminal.registration_uuid))
     config = await terminal_service.get_terminal_config(token=registration.token)
 
+    assert config is not None
     assert config.entry_area is not None
     assert config.entry_area.id == area.id
     assert config.entry_area.name == area.name
