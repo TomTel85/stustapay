@@ -46,6 +46,7 @@ set -euo pipefail
 while [[ "${1:-}" == "-n" || "${1:-}" == "-u" ]]; do
   if [[ "$1" == "-u" ]]; then shift 2; else shift; fi
 done
+if [[ "${1:-}" == "mv" && "${2:-}" == "-T" ]]; then exec mv "$3" "$4"; fi
 if [[ "${1:-}" == "chown" ]]; then
   printf '%s\n' "$*" >>"$OWNERSHIP_LOG"
   exit 0
@@ -65,10 +66,16 @@ case "$args" in
   *" branch --show-current "*)
     if [[ "${SCENARIO:-}" == "wrong_branch" ]]; then printf 'other\n'; else printf '%s\n' "${EXPECTED_BRANCH:-merge-current-state-2}"; fi
     ;;
+  *" rev-parse HEAD^{tree} "*)
+    if [[ "${SCENARIO:-}" == rewrite* ]]; then echo e4690b5c63cd004b8a6851a45f74332519495506; fi
+    ;;
+  *" diff --quiet "*) [[ "${SCENARIO:-}" != rewrite_changed ]];;
+  *" checkout --no-overwrite-ignore -B "*) printf 'aligned\n' >"$STATE_FILE";;
   *" rev-parse HEAD "*) cat "$STATE_FILE";;
   *" rev-parse origin/"*) printf '%s\n' "${EXPECTED_SHA:-newsha}";;
   *" fetch "*) exit 0;;
   *" pull --ff-only "*)
+    if [[ "${SCENARIO:-}" == rewrite* && "$(<"$STATE_FILE")" != aligned ]]; then exit 1; fi
     if [[ "${SCENARIO:-}" == "non_fast_forward" || "${SCENARIO:-}" == "recovery_partial_failure" ]]; then exit 1; fi
     if [[ "${SCENARIO:-}" == "sha_mismatch" ]]; then
       printf 'wrongsha\n' >"$STATE_FILE"
@@ -149,7 +156,7 @@ run_remote() {
     EXPECTED_SHA="newsha" \
     EXPECTED_BRANCH="merge-current-state-2" \
     bash "${SCRIPT_DIR}/remote-deploy.sh" "$mode" sudo "${REMOTE_ROOT}/repo" merge-current-state-2 newsha \
-      "${REMOTE_ROOT}/venv" cashless "${REMOTE_ROOT}/config.yaml" 'svc-a.service svc-b.service'
+      "${REMOTE_ROOT}/venv" cashless "${REMOTE_ROOT}/config.yaml" 'svc-a.service svc-b.service' "${3:-false}"
 }
 
 assert_recovered() {
@@ -189,7 +196,22 @@ assert_venv_ownership_normalized() {
   grep -Fq -- "-R cashless: ${REMOTE_ROOT}/venv" "${TEST_ROOT}/ownership.log"
 }
 
+assert_fiskaly_init() {
+  local config="${REMOTE_ROOT}/config.yaml"
+  printf 'original' >"$config"
+  printf 'staged' >"$config.fiskaly-ready"
+  run_remote success preflight true && return 1
+  cp "$config" "$config.before-fiskaly"
+  run_remote migration_failure deploy true && return 1
+  [[ "$(<"$config")" == original ]] || return 1
+  run_remote success deploy true || return 1
+  [[ "$(<"$config")" == staged && "$(<"$config.before-fiskaly")" == original ]]
+}
+
 expect_success 'remote preflight' run_remote success preflight
+expect_success 'align the known sanitized history' run_remote rewrite deploy
+expect_success 'reject unexpected content in a history transition' assert_recovered rewrite_changed
+expect_success 'activate staged Fiskaly settings only after successful migration' assert_fiskaly_init
 expect_failure 'dirty remote checkout' run_remote dirty preflight
 expect_failure 'wrong remote branch' run_remote wrong_branch preflight
 expect_success 'non-fast-forward recovery' assert_recovered non_fast_forward

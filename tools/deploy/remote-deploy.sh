@@ -11,6 +11,7 @@ BACKEND_VENV_DIR="${6:?backend virtual environment required}"
 BACKEND_RUN_USER="${7:?backend runtime user required}"
 BACKEND_CONFIG_PATH="${8:?backend config path required}"
 BACKEND_SERVICES="${9:?backend services required}"
+FISKALY_INIT="${10:-false}"
 
 read -r -a SUDO <<<"$REMOTE_SUDO"
 read -r -a SERVICES <<<"$BACKEND_SERVICES"
@@ -112,6 +113,13 @@ preflight() {
   }
   "${GIT[@]}" remote get-url origin >/dev/null
   "${GIT[@]}" ls-remote --exit-code origin "refs/heads/${BACKEND_BRANCH}" >/dev/null
+  if [[ "$FISKALY_INIT" == true ]]; then
+    "${SUDO[@]}" -n cmp -s "$BACKEND_CONFIG_PATH" "$BACKEND_CONFIG_PATH.before-fiskaly" || {
+      remote_error "Missing or stale server configuration backup"
+      exit 1
+    }
+    "${SUDO[@]}" -n -u "$BACKEND_RUN_USER" test -r "$BACKEND_CONFIG_PATH.fiskaly-ready"
+  fi
   for unit in "${SERVICES[@]}"; do
     systemctl cat "$unit" >/dev/null
   done
@@ -129,6 +137,19 @@ deploy() {
   "${SUDO[@]}" -n systemctl stop "${SERVICES[@]}"
 
   PHASE="pulling"
+  # The privacy rewrite changed only development metadata at this exact release.
+  # Never join the old history to the sanitized branch.
+  if [[ "$BACKEND_BRANCH" == merge-current-state-2 &&
+        "$("${GIT[@]}" rev-parse 'HEAD^{tree}')" == e4690b5c63cd004b8a6851a45f74332519495506 ]]; then
+    local clean_base=454df671a3aae7deff3d61acb43828f138a332e5
+    "${GIT[@]}" fetch origin "$BACKEND_BRANCH"
+    "${GIT[@]}" merge-base --is-ancestor "$clean_base" "$EXPECTED_COMMIT"
+    "${GIT[@]}" diff --quiet "$PREVIOUS_COMMIT" "$clean_base" -- . \
+      ':(exclude).agents/state/' ':(exclude).codex/hooks.json' ':(exclude).gitignore' \
+      ':(exclude)app/.kotlin/errors/' ':(exclude)ios/**/xcuserdata/**'
+    remote_log "Aligning the verified pre-cleanup release with its sanitized equivalent"
+    "${GIT[@]}" checkout --no-overwrite-ignore -B "$BACKEND_BRANCH" "$clean_base"
+  fi
   remote_log "Fast-forwarding ${BACKEND_BRANCH}"
   "${GIT[@]}" pull --ff-only origin "$BACKEND_BRANCH"
   [[ "$("${GIT[@]}" rev-parse HEAD)" == "$EXPECTED_COMMIT" ]] || {
@@ -140,11 +161,36 @@ deploy() {
   remote_log "Updating editable backend installation and dependencies"
   install_backend
 
+  if [[ "$FISKALY_INIT" == true ]]; then
+    "${SUDO[@]}" -n -u "$BACKEND_RUN_USER" "$PYTHON" - "$BACKEND_CONFIG_PATH" <<'PYTHON'
+import sys
+import yaml
+from stustapay.core.config import read_config
+
+try:
+    path = sys.argv[1]
+    staged = path + ".fiskaly-ready"
+    config = read_config(staged).fiskaly.management
+    with open(path) as old, open(staged) as new:
+        before, after = yaml.safe_load(old), yaml.safe_load(new)
+    after["fiskaly"].pop("management")
+    if before != after or not config.enabled or config.environments or config.live_pilot:
+        raise ValueError()
+except Exception:
+    sys.exit("Invalid staged Fiskaly initialization")
+PYTHON
+  fi
+
   PHASE="migrating"
   remote_log "Applying database migrations"
   "${SUDO[@]}" -n -u "$BACKEND_RUN_USER" "$PYTHON" -m stustapay -c "$BACKEND_CONFIG_PATH" db migrate
 
   PHASE="starting"
+  if [[ "$FISKALY_INIT" == true ]]; then
+    "${SUDO[@]}" -n cmp -s "$BACKEND_CONFIG_PATH" "$BACKEND_CONFIG_PATH.before-fiskaly"
+    "${SUDO[@]}" -n mv -T "$BACKEND_CONFIG_PATH.fiskaly-ready" "$BACKEND_CONFIG_PATH"
+    remote_log "Activated validated Fiskaly management settings"
+  fi
   remote_log "Starting backend services"
   "${SUDO[@]}" -n systemctl start "${SERVICES[@]}"
 

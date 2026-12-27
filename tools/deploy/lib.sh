@@ -162,7 +162,7 @@ run_remote_helper() {
   local remote_command
   remote_command="$(shell_join_quoted \
     bash -s -- "$mode" "$REMOTE_SUDO" "$BACKEND_REPO_DIR" "$BACKEND_BRANCH" "${LOCAL_COMMIT:-}" \
-    "$BACKEND_VENV_DIR" "$BACKEND_RUN_USER" "$BACKEND_CONFIG_PATH" "$BACKEND_SERVICES")"
+    "$BACKEND_VENV_DIR" "$BACKEND_RUN_USER" "$BACKEND_CONFIG_PATH" "$BACKEND_SERVICES" "${DEPLOY_FISKALY_INIT:-false}")"
   ssh "${SSH_BASE_ARGS[@]}" "$(ssh_target)" "$remote_command" <"$REMOTE_DEPLOY_SCRIPT"
 }
 
@@ -203,6 +203,7 @@ print_deploy_summary() {
   Commit:           ${LOCAL_COMMIT}
   Backend checkout: ${BACKEND_REPO_DIR}
   Services:         ${BACKEND_SERVICES}
+  Init Fiskaly:     ${DEPLOY_FISKALY_INIT:-false}
 EOF
   if [[ "${BACKEND_ONLY:-false}" == "true" ]]; then
     log "Backend only. Both web apps will remain unchanged."

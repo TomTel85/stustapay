@@ -45,3 +45,9 @@ tools/deploy/test.sh
 Before migration begins, a failure restores the previous clean Git commit, reinstalls its dependencies, and restarts the services. Once migration starts, the command never rewinds Git or the database automatically.
 
 If migration fails, services remain stopped and the command prints their state. If service startup, Azure upload, or a public smoke check fails after migration, the new backend remains installed and the command reports the deployed commit, service state, and which frontend uploads were verified. Resolve that state explicitly; there are no automatic database down-migrations.
+
+## Initial Fiskaly rollout
+
+The normal deployment leaves the server configuration alone. For the first setup only, set `DEPLOY_FISKALY_INIT=true` on both dry-run and deploy. Prepare two private files beside the server configuration, using the same filename with the suffixes `.before-fiskaly` (exact backup) and `.fiskaly-ready` (candidate with only the new management block). Keep both at mode 0600. The runtime user must own the candidate and the private PUK directory. The helper validates the candidate with the updated backend before migration and activates it atomically after migration. Keep the backup protected. Omit the flag for subsequent deployments. See [Fiskaly operations](../docs/fiskaly-operations.md).
+
+The one-time transition from the pre-cleanup release checks the exact old file tree, the sanitized base commit, ancestry and changes outside development metadata before aligning the checkout. Normal updates remain fast-forward only.
