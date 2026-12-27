@@ -7,10 +7,11 @@ from sftkit.service import Service, with_db_transaction
 
 from stustapay.core.config import Config
 from stustapay.core.schema.account import Account, AccountType
+from stustapay.core.schema.booking_report import BookingReport, BookingReportUpdate
 from stustapay.core.schema.customer import Customer
 from stustapay.core.schema.order import NewFreeTicketGrant, OrderType, PaymentMethod
 from stustapay.core.schema.tree import Node
-from stustapay.core.schema.user import Privilege, User, format_user_tag_uid
+from stustapay.core.schema.user import CurrentUser, Privilege, User, format_user_tag_uid
 from stustapay.core.schema.user_tag import SwapCustomerTagResponse
 from stustapay.core.schema.user_tag_models import UserTagSwapCandidate
 from stustapay.core.service.auth import AuthService
@@ -216,6 +217,45 @@ class AccountService(Service[Config]):
     def __init__(self, db_pool: asyncpg.Pool, config: Config, auth_service: AuthService):
         super().__init__(db_pool, config)
         self.auth_service = auth_service
+
+    @with_db_transaction(read_only=True)
+    @requires_node(event_only=True)
+    @requires_user([Privilege.node_administration, Privilege.customer_management])
+    async def list_booking_reports(self, *, conn: Connection, node: Node) -> list[BookingReport]:
+        return await conn.fetch_many(
+            BookingReport,
+            "select r.order_id, r.created_at, r.status, r.reason, r.note, o.customer_account_id, "
+            "o.order_type, o.booked_at, t.id as till_id, t.name as till_name, items.* "
+            "from booking_report r join ordr o on o.id = r.order_id "
+            "join account a on a.id = o.customer_account_id join till t on t.id = o.till_id "
+            "join node n on n.id = t.node_id "
+            "cross join lateral (select coalesce(sum(li.total_price), 0) as total_price, "
+            "coalesce(array_agg(concat(li.quantity, ' × ', p.name) order by li.item_id), '{}') as articles "
+            "from line_item li join product p on p.id = li.product_id where li.order_id = o.id) items "
+            "where a.node_id = any($1) and n.event_node_id = $2 order by r.created_at desc",
+            node.ids_to_event_node,
+            node.event_node_id,
+        )
+
+    @with_db_transaction
+    @requires_node(event_only=True)
+    @requires_user([Privilege.node_administration, Privilege.customer_management])
+    async def update_booking_report(
+        self, *, conn: Connection, node: Node, current_user: CurrentUser, order_id: int, update: BookingReportUpdate
+    ) -> None:
+        result = await conn.execute(
+            "update booking_report r set status = $1, updated_by = $2, updated_at = now() "
+            "from ordr o join account a on a.id = o.customer_account_id "
+            "join till t on t.id = o.till_id join node n on n.id = t.node_id "
+            "where r.order_id = o.id and r.order_id = $3 and a.node_id = any($4) and n.event_node_id = $5",
+            update.status,
+            current_user.id,
+            order_id,
+            node.ids_to_event_node,
+            node.event_node_id,
+        )
+        if result == "UPDATE 0":
+            raise NotFound(element_type="booking report", element_id=order_id)
 
     @with_db_transaction(read_only=True)
     @requires_node(event_only=True)

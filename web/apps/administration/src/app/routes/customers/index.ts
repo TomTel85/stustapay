@@ -3,3 +3,4 @@ export * from "./CustomerOverview";
 export * from "./CustomerDetail";
 export * from "./CustomerSearch";
 export * from "./CustomerTagSwap";
+export * from "./BookingReports";

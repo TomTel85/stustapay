@@ -2,6 +2,8 @@
 some basic api endpoints.
 """
 
+from uuid import UUID
+
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import Response
 
@@ -12,6 +14,7 @@ from stustapay.core.http.context import (
     ContextMailService,
     ContextOrderService,
 )
+from stustapay.core.schema.booking_report import BookingReportSummary, NewBookingReport
 from stustapay.core.schema.customer import (
     Customer,
     OrderWithBon,
@@ -55,6 +58,22 @@ async def get_orders(
 ):
     return await customer_service.get_orders_with_bon(
         token=token,
+        customer_portal_base_url=get_customer_portal_base_url(request),
+    )
+
+
+@router.post("/orders/{order_uuid}/report", response_model=BookingReportSummary)
+async def report_booking(
+    token: CurrentAuthToken,
+    request: Request,
+    customer_service: ContextCustomerService,
+    order_uuid: UUID,
+    report: NewBookingReport,
+):
+    return await customer_service.report_booking(
+        token=token,
+        order_uuid=order_uuid,
+        report=report,
         customer_portal_base_url=get_customer_portal_base_url(request),
     )
 

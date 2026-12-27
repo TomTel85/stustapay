@@ -10336,6 +10336,122 @@
         }
       }
     },
+    "/customers/booking-reports": {
+      "get": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "List Booking Reports",
+        "operationId": "list_booking_reports",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "node_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Node Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BookingReport"
+                  },
+                  "title": "Response List Booking Reports Customers Booking Reports Get"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/customers/booking-reports/{order_id}": {
+      "patch": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Update Booking Report",
+        "operationId": "update_booking_report",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Order Id"
+            }
+          },
+          {
+            "name": "node_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Node Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookingReportUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/customers/{customer_id}": {
       "get": {
         "tags": [
@@ -14868,6 +14984,121 @@
           "product_id"
         ],
         "title": "BookedProduct"
+      },
+      "BookingReport": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "wrong_amount",
+              "duplicate",
+              "missing_item",
+              "missing_deposit",
+              "other"
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "in_review",
+              "resolved"
+            ],
+            "title": "Status"
+          },
+          "order_id": {
+            "type": "integer",
+            "title": "Order Id"
+          },
+          "customer_account_id": {
+            "type": "integer",
+            "title": "Customer Account Id"
+          },
+          "order_type": {
+            "type": "string",
+            "enum": [
+              "sale",
+              "top_up"
+            ],
+            "title": "Order Type"
+          },
+          "booked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Booked At"
+          },
+          "till_id": {
+            "type": "integer",
+            "title": "Till Id"
+          },
+          "till_name": {
+            "type": "string",
+            "title": "Till Name"
+          },
+          "total_price": {
+            "type": "number",
+            "title": "Total Price"
+          },
+          "articles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Articles"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason",
+          "status",
+          "order_id",
+          "customer_account_id",
+          "order_type",
+          "booked_at",
+          "till_id",
+          "till_name",
+          "total_price",
+          "articles",
+          "created_at",
+          "note"
+        ],
+        "title": "BookingReport"
+      },
+      "BookingReportUpdate": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "in_review",
+              "resolved"
+            ],
+            "title": "Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "BookingReportUpdate"
       },
       "Button": {
         "properties": {

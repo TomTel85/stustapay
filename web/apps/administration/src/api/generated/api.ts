@@ -1608,6 +1608,26 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["accounts"],
       }),
+      listBookingReports: build.query<ListBookingReportsApiResponse, ListBookingReportsApiArg>({
+        query: (queryArg) => ({
+          url: `/customers/booking-reports`,
+          params: {
+            node_id: queryArg.nodeId,
+          },
+        }),
+        providesTags: ["accounts"],
+      }),
+      updateBookingReport: build.mutation<UpdateBookingReportApiResponse, UpdateBookingReportApiArg>({
+        query: (queryArg) => ({
+          url: `/customers/booking-reports/${queryArg.orderId}`,
+          method: "PATCH",
+          body: queryArg.bookingReportUpdate,
+          params: {
+            node_id: queryArg.nodeId,
+          },
+        }),
+        invalidatesTags: ["accounts"],
+      }),
       getCustomer: build.query<GetCustomerApiResponse, GetCustomerApiArg>({
         query: (queryArg) => ({
           url: `/customers/${queryArg.customerId}`,
@@ -3101,6 +3121,16 @@ export type SwapCustomerTagApiResponse = /** status 200 Successful Response */ S
 export type SwapCustomerTagApiArg = {
   nodeId: number;
   swapCustomerTagPayload: SwapCustomerTagPayload;
+};
+export type ListBookingReportsApiResponse = /** status 200 Successful Response */ BookingReport[];
+export type ListBookingReportsApiArg = {
+  nodeId: number;
+};
+export type UpdateBookingReportApiResponse = unknown;
+export type UpdateBookingReportApiArg = {
+  orderId: number;
+  nodeId: number;
+  bookingReportUpdate: BookingReportUpdate;
 };
 export type GetCustomerApiResponse = /** status 200 Successful Response */ CustomerRead;
 export type GetCustomerApiArg = {
@@ -5202,6 +5232,23 @@ export type SwapCustomerTagPayload = {
   comment: string;
   block_source_tag?: boolean;
 };
+export type BookingReport = {
+  reason: "wrong_amount" | "duplicate" | "missing_item" | "missing_deposit" | "other";
+  status: "open" | "in_review" | "resolved";
+  order_id: number;
+  customer_account_id: number;
+  order_type: "sale" | "top_up";
+  booked_at: string;
+  till_id: number;
+  till_name: string;
+  total_price: number;
+  articles: string[];
+  created_at: string;
+  note: string | null;
+};
+export type BookingReportUpdate = {
+  status: "open" | "in_review" | "resolved";
+};
 export type TerminalLoginMode = "personal" | "device";
 export type TerminalMode = "till" | "entry" | "exit";
 export type AppDisplayMode = "day" | "night";
@@ -5739,6 +5786,9 @@ export const {
   useFindCustomersMutation,
   useFindCustomerTagSwapCandidatesMutation,
   useSwapCustomerTagMutation,
+  useListBookingReportsQuery,
+  useLazyListBookingReportsQuery,
+  useUpdateBookingReportMutation,
   useGetCustomerQuery,
   useLazyGetCustomerQuery,
   usePreventCustomerPayoutMutation,

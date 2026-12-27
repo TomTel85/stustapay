@@ -5,6 +5,7 @@ from typing import Optional
 from pydantic import BaseModel
 
 from stustapay.core.schema.account import Account
+from stustapay.core.schema.booking_report import BookingReportSummary
 from stustapay.core.schema.order import Order
 from stustapay.core.schema.payout import Payout
 from stustapay.payment.sumup.api import SumUpCheckoutStatus
@@ -30,6 +31,7 @@ class PayoutInfo(BaseModel):
 
 class OrderWithBon(Order):
     bon_generated: Optional[bool]
+    booking_report: BookingReportSummary | None = None
 
 
 class PayoutTransaction(BaseModel):

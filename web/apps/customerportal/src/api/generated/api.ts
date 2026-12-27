@@ -42,6 +42,14 @@ const injectedRtkApi = api
         query: () => ({ url: `/orders_with_bon` }),
         providesTags: ["base"],
       }),
+      reportBooking: build.mutation<ReportBookingApiResponse, ReportBookingApiArg>({
+        query: (queryArg) => ({
+          url: `/orders/${queryArg.orderUuid}/report`,
+          method: "POST",
+          body: queryArg.newBookingReport,
+        }),
+        invalidatesTags: ["base"],
+      }),
       updateCustomerInfo: build.mutation<UpdateCustomerInfoApiResponse, UpdateCustomerInfoApiArg>({
         query: (queryArg) => ({ url: `/customer_info`, method: "POST", body: queryArg.customerBank }),
         invalidatesTags: ["base"],
@@ -161,6 +169,11 @@ export type GetCustomerApiResponse = /** status 200 Successful Response */ Custo
 export type GetCustomerApiArg = void;
 export type GetOrdersApiResponse = /** status 200 Successful Response */ OrderWithBonRead[];
 export type GetOrdersApiArg = void;
+export type ReportBookingApiResponse = /** status 200 Successful Response */ BookingReportSummary;
+export type ReportBookingApiArg = {
+  orderUuid: string;
+  newBookingReport: NewBookingReport;
+};
 export type UpdateCustomerInfoApiResponse = unknown;
 export type UpdateCustomerInfoApiArg = {
   customerBank: CustomerBank;
@@ -424,6 +437,10 @@ export type LineItemRead = {
   total_tax: number;
   total_price: number;
 };
+export type BookingReportSummary = {
+  reason: "wrong_amount" | "duplicate" | "missing_item" | "missing_deposit" | "other";
+  status: "open" | "in_review" | "resolved";
+};
 export type OrderWithBon = {
   id: number;
   uuid: string;
@@ -443,6 +460,7 @@ export type OrderWithBon = {
   shared_topup_contributor_name?: string | null;
   line_items: LineItem[];
   bon_generated: boolean | null;
+  booking_report?: BookingReportSummary | null;
 };
 export type OrderWithBonRead = {
   id: number;
@@ -463,7 +481,12 @@ export type OrderWithBonRead = {
   shared_topup_contributor_name?: string | null;
   line_items: LineItemRead[];
   bon_generated: boolean | null;
+  booking_report?: BookingReportSummary | null;
   customer_tag_uid_hex: string | null;
+};
+export type NewBookingReport = {
+  reason: "wrong_amount" | "duplicate" | "missing_item" | "missing_deposit" | "other";
+  note?: string | null;
 };
 export type CustomerBank = {
   iban: string;
@@ -494,6 +517,7 @@ export type CustomerPortalApiConfig = {
   sumup_topup_enabled: boolean;
   group_topup_enabled: boolean;
   low_balance_alerts_supported?: boolean;
+  booking_reports_supported?: boolean;
   sumup_topup_payment_methods?: string[];
   google_pay_merchant_id?: string | null;
   google_pay_merchant_name?: string | null;
@@ -676,6 +700,7 @@ export const {
   useLazyGetCustomerQuery,
   useGetOrdersQuery,
   useLazyGetOrdersQuery,
+  useReportBookingMutation,
   useUpdateCustomerInfoMutation,
   useUpdateCustomerInfoDonateAllMutation,
   usePayoutInfoQuery,

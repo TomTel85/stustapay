@@ -65,6 +65,7 @@ import {
 } from "./routes/users";
 import { SumUpTransactionList, SumUpTransactionDetail } from "./routes/sumup";
 import {
+  BookingReports,
   CustomerDetail,
   CustomerOverview,
   CustomerPageLayout,
@@ -254,6 +255,10 @@ const router = createBrowserRouter([
               {
                 path: "tag-swap",
                 element: <CustomerTagSwap />,
+              },
+              {
+                path: "booking-reports",
+                element: <BookingReports />,
               },
               {
                 path: ":customerId",

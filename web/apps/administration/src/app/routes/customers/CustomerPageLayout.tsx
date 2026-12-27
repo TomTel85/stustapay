@@ -1,6 +1,11 @@
 import { useNode } from "@/api/nodes";
 import { CustomerRoutes } from "@/app/routes";
-import { Dashboard as DashboardIcon, Search as SearchIcon, SwapHoriz as SwapHorizIcon } from "@mui/icons-material";
+import {
+  ReportProblemOutlined,
+  Dashboard as DashboardIcon,
+  Search as SearchIcon,
+  SwapHoriz as SwapHorizIcon,
+} from "@mui/icons-material";
 import { Box, Tab, Tabs } from "@mui/material";
 import { Loading } from "@stustapay/components";
 import * as React from "react";
@@ -8,6 +13,9 @@ import { useTranslation } from "react-i18next";
 import { Outlet, Link as RouterLink, useLocation, useParams, Navigate } from "react-router-dom";
 
 const getActiveTab = (location: string) => {
+  if (location.startsWith(CustomerRoutes.action("booking-reports"))) {
+    return CustomerRoutes.action("booking-reports");
+  }
   if (location.startsWith(CustomerRoutes.action("tag-swap"))) {
     return CustomerRoutes.action("tag-swap");
   }
@@ -38,8 +46,13 @@ export const CustomerPageLayout: React.FC = () => {
   }
 
   return (
-    <Box>
-      <Tabs value={getActiveTab(location.pathname)} sx={{ borderBottom: 1, borderColor: "divider" }}>
+    <Box sx={{ minWidth: 0 }}>
+      <Tabs
+        value={getActiveTab(location.pathname)}
+        variant="scrollable"
+        scrollButtons="auto"
+        sx={{ borderBottom: 1, borderColor: "divider" }}
+      >
         <Tab
           label={t("common.overview")}
           component={RouterLink}
@@ -63,6 +76,14 @@ export const CustomerPageLayout: React.FC = () => {
           component={RouterLink}
           value={CustomerRoutes.action("tag-swap")}
           to={CustomerRoutes.action("tag-swap")}
+        />
+        <Tab
+          label={t("customer.bookingReports.title")}
+          icon={<ReportProblemOutlined />}
+          iconPosition="start"
+          component={RouterLink}
+          value={CustomerRoutes.action("booking-reports")}
+          to={CustomerRoutes.action("booking-reports")}
         />
       </Tabs>
       <Box sx={{ mt: 2 }}>

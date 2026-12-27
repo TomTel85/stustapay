@@ -16,6 +16,7 @@ from sftkit.service import Service, with_db_transaction
 
 from stustapay.core.banner_image import http_response_for_stored_banner
 from stustapay.core.config import Config
+from stustapay.core.schema.booking_report import BookingReportSummary, NewBookingReport
 from stustapay.core.schema.customer import (
     Customer,
     OrderWithBon,
@@ -63,6 +64,7 @@ class CustomerPortalApiConfig(BaseModel):
     sumup_topup_enabled: bool
     group_topup_enabled: bool
     low_balance_alerts_supported: bool = True
+    booking_reports_supported: bool = True
     sumup_topup_payment_methods: list[str] = Field(default_factory=list)
     google_pay_merchant_id: str | None = None
     google_pay_merchant_name: str | None = None
@@ -467,6 +469,38 @@ class CustomerService(Service[Config]):
             current_customer.id,
         )
 
+    @with_db_transaction
+    @requires_customer
+    async def report_booking(
+        self,
+        *,
+        conn: Connection,
+        current_customer: Customer,
+        order_uuid: UUID,
+        report: NewBookingReport,
+        customer_portal_base_url: str | None = None,
+    ) -> BookingReportSummary:
+        # Match the history's event boundary. Serialise retries from multiple phones.
+        order_id = await conn.fetchval(
+            "select o.id from ordr o join till t on t.id = o.till_id join node n on n.id = t.node_id "
+            "where o.uuid = $1 and o.customer_account_id = $2 and n.event_node_id = $3 "
+            "and o.order_type in ('sale', 'top_up') for update of o",
+            order_uuid,
+            current_customer.id,
+            current_customer.node_id,
+        )
+        if order_id is None:
+            raise NotFound(element_type="booking", element_id=str(order_uuid))
+        await conn.execute(
+            "insert into booking_report (order_id, reason, note) values ($1, $2, $3) on conflict (order_id) do nothing",
+            order_id,
+            report.reason,
+            report.note,
+        )
+        return await conn.fetch_one(
+            BookingReportSummary, "select reason, status from booking_report where order_id = $1", order_id
+        )
+
     @with_db_transaction(read_only=True)
     @requires_customer
     async def get_orders_with_bon(
@@ -478,9 +512,12 @@ class CustomerService(Service[Config]):
     ) -> list[OrderWithBon]:
         return await conn.fetch_many(
             OrderWithBon,
-            "select o.*, case when b.bon_json is null then false else true end as bon_generated from order_value_prefiltered("
+            "select o.*, b.bon_json is not null as bon_generated, "
+            "case when r.order_id is not null then json_build_object('reason', r.reason, 'status', r.status) "
+            "end as booking_report from order_value_prefiltered("
             "   (select array_agg(o.id) from ordr o where customer_account_id = $1), $2"
-            ") o left join bon b ON o.id = b.id order by o.booked_at desc",
+            ") o left join bon b on o.id = b.id left join booking_report r on r.order_id = o.id "
+            "order by o.booked_at desc",
             current_customer.id,
             current_customer.node_id,
         )

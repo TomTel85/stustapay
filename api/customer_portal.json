@@ -347,6 +347,73 @@
         ]
       }
     },
+    "/orders/{order_uuid}/report": {
+      "post": {
+        "tags": [
+          "base"
+        ],
+        "summary": "Report Booking",
+        "operationId": "report_booking",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Order Uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewBookingReport"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingReportSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized"
+          },
+          "403": {
+            "description": "forbidden"
+          },
+          "404": {
+            "description": "not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/customer_info": {
       "post": {
         "tags": [
@@ -1192,6 +1259,36 @@
         ],
         "title": "BonJson"
       },
+      "BookingReportSummary": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "wrong_amount",
+              "duplicate",
+              "missing_item",
+              "missing_deposit",
+              "other"
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "in_review",
+              "resolved"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason",
+          "status"
+        ],
+        "title": "BookingReportSummary"
+      },
       "CheckCheckoutPayload": {
         "properties": {
           "order_uuid": {
@@ -1664,6 +1761,11 @@
             "title": "Low Balance Alerts Supported",
             "default": true
           },
+          "booking_reports_supported": {
+            "type": "boolean",
+            "title": "Booking Reports Supported",
+            "default": true
+          },
           "sumup_topup_payment_methods": {
             "items": {
               "type": "string"
@@ -1998,6 +2100,41 @@
         ],
         "title": "MobileCheckoutResponse"
       },
+      "NewBookingReport": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "wrong_amount",
+              "duplicate",
+              "missing_item",
+              "missing_deposit",
+              "other"
+            ],
+            "title": "Reason"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 1,
+                "pattern": "^[^\\x00]*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "NewBookingReport"
+      },
       "NotificationOrder": {
         "properties": {
           "order_uuid": {
@@ -2166,6 +2303,16 @@
               }
             ],
             "title": "Bon Generated"
+          },
+          "booking_report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BookingReportSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "customer_tag_uid_hex": {
             "anyOf": [

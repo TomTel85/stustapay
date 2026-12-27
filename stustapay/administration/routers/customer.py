@@ -3,6 +3,7 @@ from pydantic import BaseModel
 
 from stustapay.core.http.auth_user import CurrentAuthToken
 from stustapay.core.http.context import ContextAccountService, ContextCustomerService
+from stustapay.core.schema.booking_report import BookingReport, BookingReportUpdate
 from stustapay.core.schema.customer import Customer
 from stustapay.core.schema.user_tag import FindTagSwapCandidatesPayload, SwapCustomerTagPayload, SwapCustomerTagResponse
 from stustapay.core.schema.user_tag_models import UserTagSwapCandidate
@@ -58,6 +59,22 @@ async def swap_customer_tag(
         comment=payload.comment,
         block_source_tag=payload.block_source_tag,
     )
+
+
+@router.get("/customers/booking-reports", response_model=list[BookingReport])
+async def list_booking_reports(token: CurrentAuthToken, account_service: ContextAccountService, node_id: int):
+    return await account_service.list_booking_reports(token=token, node_id=node_id)
+
+
+@router.patch("/customers/booking-reports/{order_id}", status_code=204)
+async def update_booking_report(
+    token: CurrentAuthToken,
+    account_service: ContextAccountService,
+    node_id: int,
+    order_id: int,
+    update: BookingReportUpdate,
+):
+    await account_service.update_booking_report(token=token, node_id=node_id, order_id=order_id, update=update)
 
 
 @router.get("/customers/{customer_id}", response_model=Customer)

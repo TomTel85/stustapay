@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 import asyncpg
 import pytest
 from dateutil.parser import parse
+from pydantic import ValidationError
 from sftkit.database import Connection
 from sftkit.error import (
     AccessDenied,
@@ -16,6 +17,7 @@ from sftkit.error import (
     Unauthorized,
 )
 
+from stustapay.core.schema.booking_report import BookingReportUpdate, NewBookingReport
 from stustapay.core.schema.config import GlobalFaqConfig, GlobalPrivacyPolicyConfig
 from stustapay.core.schema.customer import Customer, OrderWithBon
 from stustapay.core.schema.language import Language
@@ -25,6 +27,7 @@ from stustapay.core.schema.product import NewProduct, Product
 from stustapay.core.schema.tax_rate import TaxRate
 from stustapay.core.schema.till import Till
 from stustapay.core.schema.tree import ROOT_NODE_ID, NewEvent, Node
+from stustapay.core.service.account import AccountService
 from stustapay.core.service.config import ConfigService
 from stustapay.core.service.customer.common import fetch_customer
 from stustapay.core.service.customer.customer import (
@@ -2012,3 +2015,93 @@ async def test_resume_online_topup_checkout(
         await customer_service.sumup.resume_online_topup_checkout(
             token=auth.token, order_uuid=order_uuid, customer_portal_base_url=portal
         )
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"reason": "other", "note": "   "},
+        {"reason": "invalid"},
+        {"reason": "duplicate", "note": "x" * 501},
+        {"reason": "missing_item", "status": "resolved"},
+        {"reason": "wrong_amount", "note": "\x00"},
+    ],
+)
+def test_booking_report_validation(data: dict):
+    with pytest.raises(ValidationError):
+        NewBookingReport.model_validate(data)
+
+
+async def test_booking_report_lifecycle(
+    customer_service: CustomerService,
+    account_service: AccountService,
+    order_with_bon: Order,
+    test_customer: Customer,
+    event_node: Node,
+    event_admin_token: str,
+    global_admin_token: str,
+    db_connection: Connection,
+    cashier: Cashier,
+    create_random_user_tag: CreateRandomUserTag,
+):
+    login = await customer_service.login_customer(
+        uid=test_customer.user_tag_uid, pin=test_customer.user_tag_pin, node_id=event_node.id
+    )
+    args = dict(
+        token=login.token, order_uuid=order_with_bon.uuid, customer_portal_base_url=_customer_portal_url(event_node)
+    )
+    report = NewBookingReport(reason="duplicate", note="  Twice  ")
+    admin = dict(token=event_admin_token, node_id=event_node.id)
+    assert not await account_service.list_booking_reports(**admin)
+    tag = await create_random_user_tag()
+    await db_connection.execute(
+        "insert into account (node_id,user_tag_id,type) values ($1,$2,'private')", event_node.id, tag.id
+    )
+    other_login = await customer_service.login_customer(uid=tag.uid, pin=tag.pin, node_id=event_node.id)
+    with pytest.raises(NotFound):
+        await customer_service.report_booking(token=other_login.token, order_uuid=order_with_bon.uuid, report=report)
+    other_event = await create_event(
+        conn=db_connection,
+        parent_id=ROOT_NODE_ID,
+        event=_new_customer_portal_event(
+            "Reports other", f"http://localhost:4400/{secrets.token_hex(8)}", "TEST_REPORTS"
+        ),
+    )
+    with pytest.raises(Unauthorized):
+        await customer_service.report_booking(
+            token=login.token,
+            order_uuid=order_with_bon.uuid,
+            customer_portal_base_url=_customer_portal_url(other_event),
+            report=report,
+        )
+    first, retry = await asyncio.gather(*(customer_service.report_booking(**args, report=report) for _ in range(2)))
+    assert first == retry and first.status == "open"
+    assert (await customer_service.get_orders_with_bon(token=login.token))[0].booking_report == first
+    with pytest.raises(AccessDenied):
+        await account_service.list_booking_reports(token=cashier.token, node_id=event_node.id)
+    update = BookingReportUpdate(status="in_review")
+    with pytest.raises(AccessDenied):
+        await account_service.update_booking_report(
+            token=cashier.token, node_id=event_node.id, order_id=order_with_bon.id, update=update
+        )
+    other = dict(token=global_admin_token, node_id=other_event.id)
+    assert not await account_service.list_booking_reports(**other)
+    with pytest.raises(NotFound):
+        await account_service.update_booking_report(**other, order_id=order_with_bon.id, update=update)
+    await account_service.update_booking_report(**admin, order_id=order_with_bon.id, update=update)
+    duplicate = await customer_service.report_booking(**args, report=NewBookingReport(reason="wrong_amount"))
+    assert duplicate.reason == "duplicate" and duplicate.status == "in_review"
+    (entry,) = await account_service.list_booking_reports(**admin)
+    assert entry.note == "Twice" and entry.order_id == order_with_bon.id
+    assert entry.till_id == order_with_bon.till_id and entry.customer_account_id == test_customer.id
+    assert entry.articles == ["1 × Bier", "1 × Pfand"] and entry.total_price == 7
+    await account_service.update_booking_report(
+        **admin, order_id=entry.order_id, update=BookingReportUpdate(status="resolved")
+    )
+    (order,) = await customer_service.get_orders_with_bon(token=login.token)
+    assert order.booking_report and order.booking_report.status == "resolved"
+    assert "note" not in order.booking_report.model_dump()
+    assert (
+        await db_connection.fetchval("select balance from account where id=$1", test_customer.id)
+        == test_customer.balance
+    )
