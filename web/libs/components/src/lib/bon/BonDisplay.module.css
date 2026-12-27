@@ -1,3 +1,177 @@
-.tseTable td:nth-child(2) {
-    width: 70%;
+.receipt {
+  width: min(100% - 16px, 32rem);
+  margin: 8px auto;
+  padding: 16px 16px 0;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.banner {
+  display: block;
+  max-width: 100%;
+  max-height: 80px;
+  margin: 0 auto 12px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.header img,
+.items li > strong {
+  flex-shrink: 0;
+  max-width: 50%;
+}
+
+.address {
+  white-space: pre-line;
+}
+
+.row,
+.invoice,
+.total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.invoice {
+  flex-wrap: wrap;
+}
+
+.invoice h2 {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.invoice time,
+.header div > div,
+.unit {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.items {
+  padding: 4px 0;
+  list-style: none;
+  border-block: 1px dashed var(--line);
+  margin: 8px 0;
+}
+
+.items li {
+  padding: 4px 0;
+}
+
+.header strong,
+.items strong {
+  font-size: 1rem;
+}
+
+.items strong {
+  font-weight: 500;
+}
+
+.total {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.taxes {
+  width: 100%;
+  table-layout: fixed;
+  border-spacing: 0;
+  text-align: right;
+  font-size: 0.8125rem;
+  margin: 12px 0;
+}
+
+.taxes th,
+.taxes td {
+  padding: 3px 0 3px 4px;
+}
+
+.taxes tr > :first-child {
+  text-align: left;
+  padding-left: 0;
+}
+
+.taxes thead {
+  color: var(--muted);
+}
+
+.taxes th,
+.taxes tfoot {
+  font-weight: 500;
+}
+
+.taxes tfoot > tr > * {
+  border-top: 1px solid var(--line);
+}
+
+.qr {
+  box-sizing: border-box;
+  width: min(100%, 256px);
+  padding: 16px;
+  margin: 0 auto;
+  background: white;
+}
+
+.qr svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.details {
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+}
+
+.details summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.details summary::-webkit-details-marker {
+  display: none;
+}
+
+.details summary::after {
+  content: "";
+  margin-right: 4px;
+  width: 9px;
+  height: 9px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.details[open] summary::after {
+  transform: rotate(225deg);
+}
+
+.details dl {
+  margin: 0;
+  padding-bottom: 12px;
+  font-size: 0.8125rem;
+}
+
+.details dt {
+  color: var(--muted);
+}
+
+.details dd {
+  margin: 0 0 8px;
+  user-select: all;
 }

@@ -1,16 +1,4 @@
-import {
-  Box,
-  Container,
-  Paper,
-  Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  Typography,
-} from "@mui/material";
+import { Paper } from "@mui/material";
 import * as React from "react";
 import { createCurrencyFormatter } from "@stustapay/framework";
 import { useTranslation } from "react-i18next";
@@ -93,240 +81,155 @@ export interface BonProps {
   bannerImageUrl?: string | null;
 }
 
-const useCurrencyFormatter = (bon: IBon) => {
-  return React.useCallback(
-    (value: number) => {
-      return createCurrencyFormatter(bon.currency_identifier)(value);
-    },
-    [bon.currency_identifier]
-  );
-};
-
-const BonHeader: React.FC<{ bon: IBon }> = ({ bon: { order, config } }) => {
+const SignatureDetails: React.FC<{ order: OrderWithTse }> = ({ order }) => {
   const { t } = useTranslation("common");
+  const signed = order.signature_status === "done";
+  const pending = order.signature_status === "new" || order.signature_status === "pending";
+  const unavailable = order.signature_status === "failure" && order.result_message?.startsWith("TSE unavailable:");
+  const fields = [
+    [t("cashier"), order.cashier_id],
+    [t("tillSerialNumber"), order.fiscal_client_serial ?? order.till_id],
+    ...(signed
+      ? [
+          [t("tseSerialNumber"), order.tse_serial],
+          [t("transactionId"), order.tse_transaction],
+          [t("tseSignatureCounter"), order.tse_signaturenr],
+          [t("tseSignature"), order.tse_signature],
+          [t("tseStartTime"), order.tse_start],
+          [t("tseEndTime"), order.tse_end],
+          [t("tsePublicKey"), order.tse_public_key],
+          [t("tseHashAlgo"), order.tse_hashalgo],
+          [t("tseTimeFormat"), order.tse_time_format],
+        ]
+      : []),
+  ].filter(([, value]) => value != null && value !== "");
 
   return (
-    <Stack spacing={1}>
-      <Typography variant="h2" textAlign="center">
-        {t("invoice")}
-      </Typography>
-      <Typography variant="h5" display="flex" justifyContent="space-between">
-        <div>{t("bonHeader", { orderId: order.id.toString().padStart(10, "0") })}</div>
-        <div>{new Date(order.booked_at).toLocaleDateString()}</div>
-      </Typography>
-      <Box display="flex" justifyContent="end">
-        <Typography>
-          {config.issuer}
-          <br />
-          {config.address}
-          <br />
-          {t("taxId", { id: config.ust_id })}
-        </Typography>
-      </Box>
-    </Stack>
-  );
-};
-
-const BonTotal: React.FC<{ bon: IBon }> = ({ bon }) => {
-  const { t } = useTranslation("common");
-  const { order, currency_identifier } = bon;
-  const formatCurrency = useCurrencyFormatter(bon);
-
-  return (
-    <Box display="flex" justifyContent="end">
-      <Typography variant="h5">
-        {t("bonTotal", { total: formatCurrency(order.total_price), currencyId: currency_identifier })}
-      </Typography>
-    </Box>
-  );
-};
-
-const LineItemTable: React.FC<{ bon: IBon }> = ({ bon }) => {
-  const { t } = useTranslation("common");
-  const { order, currency_identifier } = bon;
-  const formatCurrency = useCurrencyFormatter(bon);
-
-  return (
-    <TableContainer component={Paper}>
-      <Table size="small">
-        <TableHead>
-          <TableRow>
-            <TableCell align="right" width="20px">
-              {t("quantity")}
-            </TableCell>
-            <TableCell align="right">{t("product")}</TableCell>
-            <TableCell align="right">{t("itemPrice")}</TableCell>
-            <TableCell align="right">{t("total")}</TableCell>
-            <TableCell align="left"></TableCell>
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {order.line_items.map((item) => (
-            <TableRow key={item.item_id}>
-              <TableCell align="right">{item.quantity}x</TableCell>
-              <TableCell align="right">{item.product.name}</TableCell>
-              <TableCell align="right">{formatCurrency(item.product_price)}</TableCell>
-              <TableCell align="right">{formatCurrency(item.total_price)}</TableCell>
-              <TableCell align="left">[{item.tax_name}]</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </TableContainer>
+    <>
+      {!signed && (
+        <div className={styles.row} role="status">
+          <span>{t("tse")}</span>
+          <span>
+            {pending ? t("tsePending") : t("tseFailed")}
+            {unavailable && <strong> · {t("tseUnavailable")}</strong>}
+          </span>
+        </div>
+      )}
+      {signed && order.tse_qr_code_text && (
+        <div className={styles.qr}>
+          <QRCode title={t("tseQrCode")} size={224} value={order.tse_qr_code_text} />
+        </div>
+      )}
+      {fields.length > 0 && (
+        <details className={styles.details}>
+          <summary>{t("tseDetails")}</summary>
+          <dl>
+            {fields.map(([label, value]) => (
+              <React.Fragment key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </React.Fragment>
+            ))}
+          </dl>
+        </details>
+      )}
+    </>
   );
 };
 
 const TaxRateTable: React.FC<{ bon: IBon }> = ({ bon }) => {
   const { t } = useTranslation("common");
-  const { order, currency_identifier, tax_rate_aggregations } = bon;
-  const formatCurrency = useCurrencyFormatter(bon);
+  const formatCurrency = createCurrencyFormatter(bon.currency_identifier);
 
   return (
-    <TableContainer component={Paper}>
-      <Table size="small">
-        <TableHead>
-          <TableRow>
-            <TableCell align="right">{t("taxRatePercent")}</TableCell>
-            <TableCell align="right">{t("withTax")}</TableCell>
-            <TableCell align="right">{t("withoutTax")}</TableCell>
-            <TableCell align="right">{t("totalTax")}</TableCell>
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {tax_rate_aggregations.map((taxRate) => (
-            <TableRow key={taxRate.tax_name}>
-              <TableCell align="right">
-                {taxRate.tax_name} = {(taxRate.tax_rate * 100).toFixed(0)}%
-              </TableCell>
-              <TableCell align="right">{formatCurrency(taxRate.total_price)}</TableCell>
-              <TableCell align="right">{formatCurrency(taxRate.total_no_tax)}</TableCell>
-              <TableCell align="right">{formatCurrency(taxRate.total_tax)}</TableCell>
-            </TableRow>
-          ))}
-          <TableRow>
-            <TableCell align="right"></TableCell>
-            <TableCell align="right">{formatCurrency(order.total_price)}</TableCell>
-            <TableCell align="right">{formatCurrency(order.total_no_tax)}</TableCell>
-            <TableCell align="right">{formatCurrency(order.total_tax)}</TableCell>
-          </TableRow>
-        </TableBody>
-      </Table>
-    </TableContainer>
-  );
-};
-
-const SignatureDetails: React.FC<{ bon: IBon }> = ({ bon: { order } }) => {
-  const { t } = useTranslation("common");
-  return (
-    <Paper>
-      <TableContainer>
-        <Table size="small" className={styles.tseTable}>
-          <TableBody>
-            <TableRow>
-              <TableCell>{t("paymentMethod")}</TableCell>
-              <TableCell>{order.payment_method}</TableCell>
-            </TableRow>
-            <TableRow>
-              <TableCell>{t("cashier")}</TableCell>
-              <TableCell>{order.cashier_id}</TableCell>
-            </TableRow>
-            <TableRow>
-              <TableCell>{t("tillSerialNumber")}</TableCell>
-              <TableCell>{order.fiscal_client_serial ?? order.till_id}</TableCell>
-            </TableRow>
-            {order.signature_status === "done" ? (
-              <>
-                {order.tse_serial && (
-                  <TableRow>
-                    <TableCell>{t("tseSerialNumber")}</TableCell>
-                    <TableCell>{order.tse_serial}</TableCell>
-                  </TableRow>
-                )}
-                <TableRow>
-                  <TableCell>{t("transactionId")}</TableCell>
-                  <TableCell>{order.tse_transaction}</TableCell>
-                </TableRow>
-                <TableRow>
-                  <TableCell>{t("tseSignatureCounter")}</TableCell>
-                  <TableCell>{order.tse_signaturenr}</TableCell>
-                </TableRow>
-                <TableRow>
-                  <TableCell>{t("tseSignature")}</TableCell>
-                  <TableCell sx={{ lineBreak: "anywhere" }}>{order.tse_signature}</TableCell>
-                </TableRow>
-                <TableRow>
-                  <TableCell>{t("tseStartTime")}</TableCell>
-                  <TableCell>{order.tse_start}</TableCell>
-                </TableRow>
-                <TableRow>
-                  <TableCell>{t("tseEndTime")}</TableCell>
-                  <TableCell>{order.tse_end}</TableCell>
-                </TableRow>
-                <TableRow>
-                  <TableCell>{t("tsePublicKey")}</TableCell>
-                  <TableCell sx={{ lineBreak: "anywhere" }}>{order.tse_public_key}</TableCell>
-                </TableRow>
-                <TableRow>
-                  <TableCell>{t("tseHashAlgo")}</TableCell>
-                  <TableCell>{order.tse_hashalgo}</TableCell>
-                </TableRow>
-                <TableRow>
-                  <TableCell>{t("tseTimeFormat")}</TableCell>
-                  <TableCell>{order.tse_time_format}</TableCell>
-                </TableRow>
-              </>
-            ) : (
-              <TableRow>
-                <TableCell>{t("tse")}</TableCell>
-                <TableCell>
-                  {order.signature_status === "new" || order.signature_status === "pending"
-                    ? t("tsePending")
-                    : t("tseFailed")}
-                  {order.signature_status === "failure" && order.result_message?.startsWith("TSE unavailable:") && (
-                    <Typography display="block">{t("tseUnavailable")}</Typography>
-                  )}
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </TableContainer>
-
-      {order.signature_status === "done" && order.tse_qr_code_text ? (
-        <Box display="flex" justifyContent="center" alignItems="center" marginTop={3}>
-          <Box maxWidth="400px">
-            <QRCode
-              size={256}
-              style={{ height: "auto", width: "100%" }}
-              value={order.tse_qr_code_text}
-              viewBox={`0 0 256 256`}
-            />
-          </Box>
-        </Box>
-      ) : null}
-    </Paper>
+    <table className={styles.taxes}>
+      <thead>
+        <tr>
+          <th>{t("taxRatePercent")}</th>
+          <th>{t("withTax")}</th>
+          <th>{t("withoutTax")}</th>
+          <th>{t("totalTax")}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {bon.tax_rate_aggregations.map((rate) => (
+          <tr key={rate.tax_name}>
+            <td>
+              {rate.tax_name} {(rate.tax_rate * 100).toFixed(0)}%
+            </td>
+            <td>{formatCurrency(rate.total_price)}</td>
+            <td>{formatCurrency(rate.total_no_tax)}</td>
+            <td>{formatCurrency(rate.total_tax)}</td>
+          </tr>
+        ))}
+      </tbody>
+      <tfoot>
+        <tr>
+          <th scope="row">{t("total")}</th>
+          <td>{formatCurrency(bon.order.total_price)}</td>
+          <td>{formatCurrency(bon.order.total_no_tax)}</td>
+          <td>{formatCurrency(bon.order.total_tax)}</td>
+        </tr>
+      </tfoot>
+    </table>
   );
 };
 
 export const BonDisplay: React.FC<BonProps> = ({ bon, bannerImageUrl }) => {
+  const { t } = useTranslation("common");
+  const { order, config } = bon;
+  const formatCurrency = createCurrencyFormatter(bon.currency_identifier);
   const banner = bannerImageUrl?.trim();
+  const paymentMethods: Record<string, string> = {
+    cash: t("paymentCash"),
+    tag: t("paymentTag"),
+    sumup: "SumUp",
+    sumup_online: "SumUp Online",
+  };
 
   return (
-    <Container sx={{ pt: 2 }}>
-      <Stack spacing={3}>
-        <Box
-          component="img"
-          src={banner || "/favicon.png"}
-          alt={banner ? "" : "TeamFestlichPay"}
-          referrerPolicy="no-referrer"
-          sx={{ alignSelf: "center", maxWidth: "100%", maxHeight: banner ? 180 : 72 }}
-        />
-        <BonHeader bon={bon} />
-        <LineItemTable bon={bon} />
-        <BonTotal bon={bon} />
-        <TaxRateTable bon={bon} />
-        <SignatureDetails bon={bon} />
-      </Stack>
-    </Container>
+    <Paper
+      component="article"
+      variant="outlined"
+      className={styles.receipt}
+      sx={(theme) => ({ "--line": theme.palette.divider, "--muted": theme.palette.text.secondary })}
+    >
+      {banner && <img className={styles.banner} src={banner} alt="" referrerPolicy="no-referrer" />}
+      <header className={styles.header}>
+        {!banner && <img src="/favicon.png" alt="TeamFestlichPay" width={40} height={40} />}
+        <div>
+          <strong>{config.issuer}</strong>
+          <div className={styles.address}>{config.address}</div>
+          {config.ust_id && <div>{t("taxId", { id: config.ust_id })}</div>}
+        </div>
+      </header>
+      <div className={styles.invoice}>
+        <h2>{t("bonHeader", { orderId: order.id.toString().padStart(10, "0") })}</h2>
+        <time dateTime={order.booked_at}>{new Date(order.booked_at).toLocaleDateString()}</time>
+      </div>
+      <ul className={styles.items}>
+        {order.line_items.map((item) => (
+          <li key={item.item_id} className={styles.row}>
+            <div>
+              <strong>{item.product.name}</strong>
+              <div className={styles.unit}>
+                {item.quantity} × {formatCurrency(item.product_price)} · {item.tax_name}
+              </div>
+            </div>
+            <strong>{formatCurrency(item.total_price)}</strong>
+          </li>
+        ))}
+      </ul>
+      <div className={styles.total}>
+        <span>{t("bonTotal")}</span>
+        <span>{formatCurrency(order.total_price)}</span>
+      </div>
+      <div className={styles.row}>
+        <span>{t("paymentMethod")}</span>
+        <span>{paymentMethods[order.payment_method] ?? order.payment_method}</span>
+      </div>
+      <TaxRateTable bon={bon} />
+      <SignatureDetails key={order.uuid} order={order} />
+    </Paper>
   );
 };
