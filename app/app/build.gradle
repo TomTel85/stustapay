@@ -228,6 +228,8 @@ dependencies {
     // SumUp's tracer uses internal API classes. Keep the SDK and its API on the same release.
     implementation platform('io.opentelemetry:opentelemetry-bom:1.67.0')
     constraints {
+        // Keep SumUp's coroutine bridge on the Kotlin 2.3-compatible build used by this app.
+        implementation('io.opentelemetry:opentelemetry-extension-kotlin') { version { strictly '1.55.0' } }
         // The exporter requests OkHttp 5.5, which requires compileSdk 37.
         implementation('com.squareup.okhttp3:okhttp') { version { strictly '5.2.1' } }
     }
