@@ -226,7 +226,10 @@ dependencies {
     // CameraX exposes ListenableFuture; SumUp's runtime Guava replaces the standalone future artifact.
     implementation 'com.google.guava:guava:33.7.2-android'
     // SumUp's tracer uses internal API classes. Keep the SDK and its API on the same release.
-    implementation platform('io.opentelemetry:opentelemetry-bom:1.67.0')
+    def telemetryVersion = '1.67.0'
+    implementation platform("io.opentelemetry:opentelemetry-bom:$telemetryVersion")
+    // SumUp's metrics exporter also uses the incubator API, outside the stable BOM.
+    implementation "io.opentelemetry:opentelemetry-api-incubator:${telemetryVersion}-alpha"
     constraints {
         // Keep SumUp's coroutine bridge on the Kotlin 2.3-compatible build used by this app.
         implementation('io.opentelemetry:opentelemetry-extension-kotlin') { version { strictly '1.55.0' } }
