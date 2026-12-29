@@ -34,7 +34,7 @@ import {
 } from "@mui/material";
 import type { Theme } from "@mui/material/styles";
 import { useCurrentEventSettings, useCurrentNode, useCurrentUserHasPrivilege } from "@/hooks";
-import { Navigate } from "react-router-dom";
+import { Navigate, useLocation } from "react-router-dom";
 import { OrderRoutes } from "@/app/routes";
 import {
   useAppDispatch,
@@ -53,15 +53,19 @@ import { QuantitiesByProductTable } from "./QuantitiesByProductTable";
 import { OrdersTable } from "./OrdersTable";
 import { RevenuePredictionChart } from "./RevenuePredictionChart";
 import { StatsQueryState } from "./StatsQueryState";
+import { eventTimeZone, useBusinessDay } from "./useBusinessDay";
 import { statsQueryOptions } from "./queryOptions";
 
 type SectionKey = "kpis" | "prediction" | "counterChart" | "productChart" | "quantityTable" | "counterTable" | "orders";
 
-const eventTimeZone = "Europe/Berlin";
-
 type DatePreset = "all" | "today" | "yesterday" | "last7" | "custom";
 
 export const NodeStats: React.FC = () => {
+  const { hash } = useLocation();
+  return <Statistics key={hash} hash={hash} />;
+};
+
+const Statistics: React.FC<{ hash: string }> = ({ hash }) => {
   const { t, i18n } = useTranslation();
   const canViewNodeStats = useCurrentUserHasPrivilege(Privilege.view_node_stats);
   const canAdminNode = useCurrentUserHasPrivilege(Privilege.node_administration);
@@ -78,7 +82,31 @@ export const NodeStats: React.FC = () => {
   const [isCustomDatePickerOpen, setIsCustomDatePickerOpen] = React.useState(false);
   const ordersSummaryRef = React.useRef<HTMLButtonElement>(null);
   const pollingIntervalMs = useAppSelector(selectStatsPollingInterval);
-  const expandedSections = useAppSelector(selectStatsExpandedSections) as Record<SectionKey, boolean>;
+  const savedSections = useAppSelector(selectStatsExpandedSections) as Record<SectionKey, boolean>;
+  const target =
+    hash === "#orders" && canViewOrders
+      ? "orders"
+      : hash === "#revenue"
+        ? "kpis"
+        : hash === "#products" || hash === "#deposits"
+          ? "quantityTable"
+          : undefined;
+  const [quantityGroup, setQuantityGroup] = React.useState<"products" | "deposits" | undefined>(
+    hash === "#products" ? "products" : hash === "#deposits" ? "deposits" : undefined
+  );
+  // Jump directly to a dashboard destination without changing saved accordion preferences.
+  const [openedFromDashboard, setOpenedFromDashboard] = React.useState<SectionKey | undefined>(target);
+  const expandedSections = openedFromDashboard ? { ...savedSections, [openedFromDashboard]: true } : savedSections;
+  const revenueSummaryRef = React.useRef<HTMLButtonElement>(null);
+  const quantitySummaryRef = React.useRef<HTMLButtonElement>(null);
+  React.useEffect(() => {
+    if (!target) return;
+    const summary = (
+      target === "orders" ? ordersSummaryRef : target === "kpis" ? revenueSummaryRef : quantitySummaryRef
+    ).current;
+    summary?.focus({ preventScroll: true });
+    summary?.scrollIntoView?.({ block: "start" });
+  }, [target]);
   const predictionPollingIntervalMs = pollingIntervalMs > 0 ? Math.max(pollingIntervalMs, 300000) : 0;
 
   const effectiveFilterNodeId = selectedSubnodeId ?? currentNode.id;
@@ -158,6 +186,7 @@ export const NodeStats: React.FC = () => {
   }, [dispatch]);
 
   const clearAllFilterSelections = React.useCallback(() => {
+    setQuantityGroup(undefined);
     setDatePreset("all");
     setSelectedDates([]);
     setIsCustomDatePickerOpen(false);
@@ -182,6 +211,7 @@ export const NodeStats: React.FC = () => {
   const summarySx = {
     minHeight: 48,
     px: { xs: 1, sm: 1.5, md: 2 },
+    scrollMarginTop: 88,
     "& .MuiAccordionSummary-content": {
       my: { xs: 0.5, sm: 0.75, md: 1 },
     },
@@ -192,55 +222,15 @@ export const NodeStats: React.FC = () => {
 
   const handleSectionToggle = React.useCallback(
     (section: SectionKey) => (_event: React.SyntheticEvent, expanded: boolean) => {
+      setOpenedFromDashboard((previous) => (previous === section ? undefined : previous));
       dispatch(setStatsSectionExpanded({ section, expanded }));
     },
     [dispatch]
   );
 
-  const dailyEndParts = React.useMemo(() => {
-    if (!eventSettings.daily_end_time) {
-      return { hour: 0, minute: 0, second: 0 };
-    }
-    const timeParts = eventSettings.daily_end_time.split(":");
-    return {
-      hour: parseInt(timeParts[0], 10) || 0,
-      minute: parseInt(timeParts[1], 10) || 0,
-      second: parseInt(timeParts[2], 10) || 0,
-    };
-  }, [eventSettings.daily_end_time]);
-
-  const businessDayStartForDate = React.useCallback(
-    (date: DateTime) => date.startOf("day").set({ ...dailyEndParts, millisecond: 0 }),
-    [dailyEndParts]
+  const { currentBusinessDayStart, businessDayStartForDate, dailyEndParts } = useBusinessDay(
+    eventSettings.daily_end_time
   );
-
-  const getBusinessDayStart = React.useCallback(
-    (now: DateTime) => {
-      const boundary = businessDayStartForDate(now);
-      return now < boundary ? businessDayStartForDate(now.minus({ days: 1 })) : boundary;
-    },
-    [businessDayStartForDate]
-  );
-  const [now, setNow] = React.useState(() => DateTime.now().setZone(eventTimeZone));
-  const currentBusinessDayStart = React.useMemo(() => getBusinessDayStart(now), [getBusinessDayStart, now]);
-
-  React.useEffect(() => {
-    let timeout: ReturnType<typeof setTimeout>;
-    const updateClock = () => {
-      clearTimeout(timeout);
-      const currentTime = DateTime.now().setZone(eventTimeZone);
-      const start = getBusinessDayStart(currentTime);
-      setNow((previous) => (getBusinessDayStart(previous).equals(start) ? previous : currentTime));
-      const nextStart = businessDayStartForDate(start.plus({ days: 1 }));
-      timeout = setTimeout(updateClock, Math.max(1, nextStart.diff(currentTime).as("milliseconds")));
-    };
-    updateClock();
-    window.addEventListener("focus", updateClock);
-    return () => {
-      window.removeEventListener("focus", updateClock);
-      clearTimeout(timeout);
-    };
-  }, [businessDayStartForDate, getBusinessDayStart]);
 
   const forecastDay = currentBusinessDayStart.toMillis();
   const previousForecastDay = React.useRef(forecastDay);
@@ -469,6 +459,7 @@ export const NodeStats: React.FC = () => {
                   label={t("overview.filterProduct")}
                   onChange={(e) => {
                     const val = e.target.value as string | number;
+                    setQuantityGroup(undefined);
                     setSelectedProductId(val === "" ? undefined : (val as number));
                   }}
                   displayEmpty
@@ -559,7 +550,7 @@ export const NodeStats: React.FC = () => {
           disableGutters
           sx={sectionSx}
         >
-          <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={summarySx}>
+          <AccordionSummary component="button" ref={revenueSummaryRef} expandIcon={<ExpandMoreIcon />} sx={summarySx}>
             <Typography sx={summaryTextSx}>{t("overview.overviewMetrics")}</Typography>
           </AccordionSummary>
           <AccordionDetails sx={{ p: { xs: 0.75, sm: 1, md: 1.5 } }}>
@@ -737,7 +728,10 @@ export const NodeStats: React.FC = () => {
                 productId={selectedProductId}
                 isLoading={loading(productStatsQuery)}
                 data={productStatsQuery.currentData}
-                onProductClick={(productId) => setSelectedProductId(productId)}
+                onProductClick={(productId) => {
+                  setQuantityGroup(undefined);
+                  setSelectedProductId(productId);
+                }}
                 onClearFilter={() => setSelectedProductId(undefined)}
               />
             </StatsQueryState>
@@ -751,12 +745,20 @@ export const NodeStats: React.FC = () => {
           disableGutters
           sx={sectionSx}
         >
-          <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={summarySx}>
+          <AccordionSummary component="button" ref={quantitySummaryRef} expandIcon={<ExpandMoreIcon />} sx={summarySx}>
             <Typography sx={summaryTextSx}>{t("overview.quantitiesPerProduct")}</Typography>
           </AccordionSummary>
           <AccordionDetails sx={{ p: { xs: 0.75, sm: 1, md: 1.5 } }}>
             <StatsQueryState query={productStatsQuery} enabled={isQuantityTableExpanded} showLastUpdated>
+              {quantityGroup && (
+                <Chip
+                  sx={{ alignSelf: "flex-start" }}
+                  label={t(quantityGroup === "deposits" ? "nodes.depositsOnly" : "nodes.productsOnly")}
+                  onDelete={() => setQuantityGroup(undefined)}
+                />
+              )}
               <QuantitiesByProductTable
+                group={quantityGroup}
                 enabled={isQuantityTableExpanded}
                 productId={selectedProductId}
                 isLoading={loading(productStatsQuery)}

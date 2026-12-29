@@ -12,6 +12,7 @@ declare module "react" {
 
 export interface NavigationTreeItemProps extends TreeItemProps {
   to?: string;
+  state?: { workspaceFrom: string };
   bgColor?: string;
   bgColorForDarkMode?: string;
   color?: string;
@@ -27,6 +28,7 @@ export const NavigationTreeItem: React.FC<NavigationTreeItemProps> = React.memo(
   const navigate = useNavigate();
   const {
     to,
+    state,
     bgColor,
     color,
     labelIcon: LabelIcon,
@@ -58,6 +60,7 @@ export const NavigationTreeItem: React.FC<NavigationTreeItemProps> = React.memo(
           }}
           component={to ? (RouterLink as any) : undefined}
           to={to}
+          state={state}
         >
           <Box component={LabelIcon} color="inherit" sx={{ mr: 1, fontSize: 20, flexShrink: 0 }} />
           <Typography variant="body2" sx={{ fontWeight: "inherit", flexGrow: 1 }}>
@@ -83,7 +86,7 @@ export const NavigationTreeItem: React.FC<NavigationTreeItemProps> = React.memo(
         ) {
           event.preventDefault();
           (event as React.KeyboardEvent & { defaultMuiPrevented: boolean }).defaultMuiPrevented = true;
-          navigate(to);
+          navigate(to, { state });
         }
       }}
     />

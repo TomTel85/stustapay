@@ -104,8 +104,10 @@ jest.mock("./RevenueByCounterTable", () => ({
 }));
 
 jest.mock("./QuantitiesByProductTable", () => ({
-  QuantitiesByProductTable: (props: { enabled?: boolean }) => (
-    <div data-testid="quantities-table">{props.enabled ? "enabled" : "disabled"}</div>
+  QuantitiesByProductTable: (props: { enabled?: boolean; group?: string }) => (
+    <div data-testid="quantities-table" data-group={props.group}>
+      {props.enabled ? "enabled" : "disabled"}
+    </div>
   ),
 }));
 
@@ -179,6 +181,26 @@ describe("NodeStats", () => {
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  test.each([
+    ["orders", "overview.orders"],
+    ["revenue", "overview.overviewMetrics"],
+    ["products", "overview.quantitiesPerProduct"],
+    ["deposits", "overview.quantitiesPerProduct"],
+  ])("opens and focuses the dashboard target %s without changing saved preferences", (hash, label) => {
+    render(
+      <MemoryRouter initialEntries={["/node/5/stats#" + hash]}>
+        <NodeStats />
+      </MemoryRouter>
+    );
+    const summary = screen.getByRole("button", { name: label });
+    expect(summary.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(summary);
+    if (hash === "deposits" || hash === "products") {
+      expect(screen.getByTestId("quantities-table").getAttribute("data-group")).toBe(hash);
+    }
+    expect(mockDispatch).not.toHaveBeenCalled();
   });
 
   test("starts with more filters collapsed on every visit, even with an old saved preference", () => {

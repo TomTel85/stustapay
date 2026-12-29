@@ -8,13 +8,14 @@ const { NodeMenu } = require("./NodeMenu");
 
 test("shows authorized task links, marks nested routes active and updates labels when language changes", async () => {
   const i18n = createInstance();
-  await i18n
-    .use(initReactI18next)
-    .init({
-      lng: "en",
-      resources: { en: { translation: { users: "Users" } }, de: { translation: { users: "Benutzer" } } },
-      interpolation: { escapeValue: false },
-    });
+  await i18n.use(initReactI18next).init({
+    lng: "en",
+    resources: {
+      en: { translation: { "navigation.users": "Users" } },
+      de: { translation: { "navigation.users": "Benutzer" } },
+    },
+    interpolation: { escapeValue: false },
+  });
   const node = {
     id: 7,
     name: "Test",

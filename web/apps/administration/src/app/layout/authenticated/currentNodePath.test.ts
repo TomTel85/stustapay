@@ -14,6 +14,7 @@ const tree: NodeSeenByUser = {
         {
           id: 3,
           name: "Ausschank Nord",
+          event_node_id: 1,
           parent_ids: [1, 2],
           children: [],
         },
@@ -44,6 +45,11 @@ describe("getCurrentNodePath", () => {
 
   test("returns the full parent path for a subnode route", () => {
     expect(getCurrentNodePath(tree, 3)).toEqual(["Festival", "Bar 1", "Ausschank Nord"]);
+  });
+
+  test("shows the event and stand even with intermediate areas on mobile", () => {
+    expect(getCurrentNodePath(tree, 3, true)).toEqual(["Festival", "Ausschank Nord"]);
+    expect(getCurrentNodePath({ ...tree, event_node_id: 1 }, 1, true)).toEqual(["Festival"]);
   });
 
   test("returns null when no node is selected", () => {

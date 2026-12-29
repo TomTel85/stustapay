@@ -1,249 +1,125 @@
-import { NodeSeenByUser, ObjectType, Privilege } from "@/api";
+import { NodeSeenByUser } from "@/api";
+import { HelpRoutes } from "@/app/routes";
 import {
-  AccountBalance as AccountBalanceIcon,
-  Android as AndroidIcon,
-  ConfirmationNumber as ConfirmationNumberIcon,
-  Leaderboard as LeaderboardIcon,
-  Assessment as AssessmentIcon,
-  MeetingRoom as MeetingRoomIcon,
-  Money as MoneyIcon,
-  Nfc as NfcIcon,
-  Person as PersonIcon,
-  PointOfSale as PointOfSaleIcon,
-  Shield as ShieldIcon,
-  ShoppingCart as ShoppingCartIcon,
-  Payment as PaymentIcon,
-  Smartphone as SmartphoneIcon,
+  AccountBalanceOutlined,
+  BarChartOutlined,
+  DashboardOutlined,
+  ExpandLess,
+  ExpandMore,
+  HelpOutline,
+  PeopleOutline,
+  PointOfSaleOutlined,
+  SettingsOutlined,
+  ShoppingCartOutlined,
 } from "@mui/icons-material";
+import { Box, Divider, List, ListItemButton, ListItemIcon, ListItemText } from "@mui/material";
 import * as React from "react";
-import { List, ListItemButton, ListItemIcon, ListItemText } from "@mui/material";
-import { Link, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import {
-  CustomerRoutes,
-  EntryAreaRoutes,
-  MdmRoutes,
-  PayoutRunRoutes,
-  ProductRoutes,
-  SumUpTransactionRoutes,
-  TerminalRoutes,
-  TicketRoutes,
-  TillRoutes,
-  TseRoutes,
-  UserRoutes,
-  UserTagRoutes,
-} from "@/app/routes";
-import {
-  PrivilegeRequirement,
-  hasAllPrivileges,
-  hasAnyPrivilege,
-  normalizePrivilegeRequirement,
-} from "@/core/privileges";
+import { Link, useLocation } from "react-router-dom";
+import { getActiveTask, isMenuEntryValidAtNode, menuEntries, type MenuEntry } from "./menu";
 
-type NodeMenuItem = {
-  route: (node: NodeSeenByUser) => string;
-  icon: React.FC;
-  label: string;
-  requiresEvent?: boolean;
-  requiredPrivileges?: Privilege[];
-  requiredAnyPrivileges?: Privilege[];
-  requiresOneOfObjectType?: ObjectType[];
-  additionalRequirements?: (node: NodeSeenByUser) => boolean;
-};
+const groups = [
+  { id: "operations", icon: PointOfSaleOutlined },
+  { id: "sales", icon: ShoppingCartOutlined },
+  { id: "people", icon: PeopleOutline },
+  { id: "finance", icon: AccountBalanceOutlined },
+  { id: "analytics", icon: BarChartOutlined },
+  { id: "settings", icon: SettingsOutlined },
+] as const;
 
-const privilegeOf = (privileges: PrivilegeRequirement): Privilege[] => normalizePrivilegeRequirement(privileges);
-
-export const nodeMenuEntryDefinitions: NodeMenuItem[] = [
-  {
-    route: (node) => `/node/${node.id}/reports`,
-    label: "nodes.reports",
-    icon: AssessmentIcon,
-    additionalRequirements: (node) =>
-      (node.event != null || node.event_node_id != null) &&
-      (node.privileges_at_node.includes("view_node_stats") || node.privileges_at_node.includes("node_administration")),
-  },
-  {
-    route: (node) => `/node/${node.id}/stats`,
-    label: "nodes.statistics",
-    icon: LeaderboardIcon,
-    additionalRequirements: (node) =>
-      (node.event != null || node.event_node_id != null) &&
-      (node.privileges_at_node.includes("view_node_stats") || node.privileges_at_node.includes("node_administration")),
-  },
-  {
-    route: (node) => UserRoutes.list(node.id),
-    label: "users",
-    icon: PersonIcon,
-    requiredAnyPrivileges: ["user_management", "node_administration"],
-  },
-  {
-    route: (node) => ProductRoutes.list(node.id),
-    label: "products",
-    icon: ShoppingCartIcon,
-    requiredPrivileges: privilegeOf(ProductRoutes.privilege),
-    requiresOneOfObjectType: ["product"],
-  },
-  {
-    route: (node) => TicketRoutes.list(node.id),
-    label: "tickets",
-    icon: ConfirmationNumberIcon,
-    requiredPrivileges: privilegeOf(TicketRoutes.privilege),
-    requiresOneOfObjectType: ["ticket"],
-  },
-  {
-    route: (node) => EntryAreaRoutes.list(node.id),
-    label: "entry.entry",
-    icon: MeetingRoomIcon,
-    requiresEvent: true,
-    requiredPrivileges: ["entry_management"],
-    requiresOneOfObjectType: ["entry_area", "entry_group"],
-  },
-  {
-    route: (node) => TerminalRoutes.list(node.id),
-    label: "terminal.terminals",
-    icon: SmartphoneIcon,
-    requiredPrivileges: privilegeOf(TerminalRoutes.privilege),
-    requiresOneOfObjectType: ["terminal"],
-  },
-  {
-    route: (node) => MdmRoutes.list(node.id),
-    label: "mdm.headwindDevices",
-    icon: AndroidIcon,
-    requiredPrivileges: ["node_administration"],
-    additionalRequirements: (node) => node.id === 0,
-  },
-  {
-    route: (node) => TillRoutes.list(node.id),
-    label: "tills",
-    icon: PointOfSaleIcon,
-    requiredPrivileges: privilegeOf(TillRoutes.privilege),
-    requiresOneOfObjectType: ["till"],
-  },
-  {
-    route: (node) => SumUpTransactionRoutes.list(node.id),
-    label: "sumup.sumup",
-    icon: PaymentIcon,
-    requiresEvent: true,
-    requiredPrivileges: ["node_administration"],
-    additionalRequirements: (node) =>
-      node.event != null && (node.event.sumup_payment_enabled || node.event.sumup_topup_enabled),
-  },
-  {
-    route: (node) => CustomerRoutes.list(node.id),
-    label: "customer.customers",
-    icon: AccountBalanceIcon,
-    requiresEvent: true,
-    requiredAnyPrivileges: normalizePrivilegeRequirement(CustomerRoutes.privilege),
-  },
-  {
-    route: (node) => PayoutRunRoutes.list(node.id),
-    label: "payoutRun.payoutRuns",
-    icon: MoneyIcon,
-    requiresEvent: true,
-    requiresOneOfObjectType: ["account"],
-    requiredAnyPrivileges: normalizePrivilegeRequirement(PayoutRunRoutes.privilege),
-  },
-  {
-    route: (node) => UserTagRoutes.list(node.id),
-    label: "userTag.userTags",
-    icon: NfcIcon,
-    requiresEvent: true,
-    requiresOneOfObjectType: ["user_tag"],
-    requiredPrivileges: ["node_administration"],
-  },
-  {
-    route: (node) => TseRoutes.list(node.id),
-    label: "tse.tses",
-    icon: ShieldIcon,
-    requiresEvent: true,
-    requiredPrivileges: ["node_administration"],
-  },
-];
-
-export const isMenuEntryValidAtNode = (entry: NodeMenuItem, node: NodeSeenByUser) => {
-  const isEvent = node.event != null;
-
-  if (!isEvent && entry.requiresEvent === true) {
-    return false;
-  }
-
-  if (
-    entry.requiresOneOfObjectType != null &&
-    entry.requiresOneOfObjectType.length > 0 &&
-    entry.requiresOneOfObjectType.every((val) => node.computed_forbidden_objects_at_node.includes(val))
-  ) {
-    return false;
-  }
-
-  if (entry.additionalRequirements != null && !entry.additionalRequirements(node)) {
-    return false;
-  }
-
-  if (
-    entry.requiredPrivileges != null &&
-    entry.requiredPrivileges.length > 0 &&
-    !hasAllPrivileges(node.privileges_at_node, entry.requiredPrivileges)
-  ) {
-    return false;
-  }
-
-  if (
-    entry.requiredAnyPrivileges != null &&
-    entry.requiredAnyPrivileges.length > 0 &&
-    !hasAnyPrivilege(node.privileges_at_node, entry.requiredAnyPrivileges)
-  ) {
-    return false;
-  }
-  return true;
-};
-
-export interface NodeMenuProps {
-  node: NodeSeenByUser;
-}
-
-export const NodeMenu: React.FC<NodeMenuProps> = React.memo(({ node }) => {
+export const NodeMenu: React.FC<{ node: NodeSeenByUser }> = ({ node }) => {
   const { pathname } = useLocation();
   const { t } = useTranslation();
-  if (node.computed_forbidden_objects_at_node === undefined) {
-    return null;
-  }
-
-  const renderedItems = [];
-
-  for (const menuDefinition of nodeMenuEntryDefinitions) {
-    if (!isMenuEntryValidAtNode(menuDefinition, node)) {
-      continue;
-    }
-
-    const id = menuDefinition.route(node);
-
-    const active = pathname === id || pathname.startsWith(`${id}/`);
-
-    renderedItems.push(
-      <ListItemButton
-        key={id}
-        component={Link}
-        to={id}
-        selected={active}
-        aria-current={active ? "page" : undefined}
-        sx={{ borderRadius: 1, minHeight: 42 }}
-      >
-        <ListItemIcon sx={{ minWidth: 36 }}>
-          <menuDefinition.icon />
-        </ListItemIcon>
-        <ListItemText primary={t(menuDefinition.label)} />
-      </ListItemButton>
-    );
-  }
+  const prefix = React.useId();
+  const entries = menuEntries.filter((entry) => isMenuEntryValidAtNode(entry, node));
+  const active = getActiveTask(node, pathname)?.entry;
+  const initialGroup = active?.group ?? entries[0]?.group;
+  const [expanded, setExpanded] = React.useState<MenuEntry["group"] | undefined>(initialGroup);
+  React.useEffect(() => setExpanded(initialGroup), [initialGroup, pathname]);
+  const overview = `/node/${node.id}`;
+  const help = pathname === "/help";
 
   return (
     <List
       component="nav"
       aria-label={t("portal.tasksInWorkspace", { workspace: t(node.name) })}
       disablePadding
-      sx={{ px: 1, pb: 2 }}
+      sx={{
+        px: 1.5,
+        py: 1,
+        flex: 1,
+        display: "flex",
+        flexDirection: "column",
+        gap: { xs: 0.5, md: 0.25 },
+        "& .MuiListItemButton-root": { flexGrow: 0, px: 1.5, py: 0.5, minHeight: { xs: 44, md: 42 }, borderRadius: 1 },
+        "& .MuiListItemIcon-root": { minWidth: 34, color: "inherit" },
+        "& .MuiListItemText-primary": { fontSize: "0.9375rem", fontWeight: 500, overflowWrap: "anywhere" },
+        "& .Mui-selected": { color: "primary.main", "& .MuiListItemText-primary": { fontWeight: 700 } },
+      }}
     >
-      {renderedItems}
+      <ListItemButton
+        component={Link}
+        to={overview}
+        selected={pathname === overview}
+        aria-current={pathname === overview ? "page" : undefined}
+      >
+        <ListItemIcon>
+          <DashboardOutlined fontSize="small" />
+        </ListItemIcon>
+        <ListItemText primary={t("nodes.overview")} />
+      </ListItemButton>
+      {groups.map(({ id, icon: Icon }) => {
+        const items = entries.filter((entry) => entry.group === id);
+        if (!items.length) return null;
+        const open = expanded === id;
+        const current = active?.group === id;
+        const sectionId = `${prefix}-${id}`;
+        return (
+          <Box key={id} sx={id === "settings" ? { mt: "auto", pt: 1 } : undefined}>
+            {id === "settings" && <Divider sx={{ mb: 1 }} />}
+            <ListItemButton
+              component="button"
+              type="button"
+              aria-expanded={open}
+              aria-controls={sectionId}
+              onClick={() => setExpanded(open ? undefined : id)}
+              selected={current && !open}
+              sx={{ width: "100%", color: current ? "primary.main" : "text.primary" }}
+            >
+              <ListItemIcon>
+                <Icon fontSize="small" />
+              </ListItemIcon>
+              <ListItemText primary={t(`navigation.${id}`)} />
+              {open ? <ExpandLess fontSize="small" /> : <ExpandMore fontSize="small" />}
+            </ListItemButton>
+            <Box id={sectionId} hidden={!open} sx={{ ml: 2.75, pl: 1.25, borderLeft: 1, borderColor: "divider" }}>
+              {items.map((entry) => (
+                <ListItemButton
+                  key={entry.label}
+                  component={Link}
+                  to={entry.list(node.id)}
+                  selected={entry === active}
+                  aria-current={entry === active ? "page" : undefined}
+                  sx={{ color: "text.secondary", "& .MuiListItemText-primary": { fontSize: "0.875rem" } }}
+                >
+                  <ListItemText primary={t(entry.label)} />
+                </ListItemButton>
+              ))}
+            </Box>
+          </Box>
+        );
+      })}
+      <ListItemButton
+        component={Link}
+        to={HelpRoutes.index(node.id)}
+        selected={help}
+        aria-current={help ? "page" : undefined}
+      >
+        <ListItemIcon>
+          <HelpOutline fontSize="small" />
+        </ListItemIcon>
+        <ListItemText primary={t("help.open")} />
+      </ListItemButton>
     </List>
   );
-});
+};

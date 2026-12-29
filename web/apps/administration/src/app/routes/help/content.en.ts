@@ -8,12 +8,14 @@ export const helpContentEn: HelpContent = {
       title: "Getting started and navigation",
       summary: "How to move through the portal and switch between events and sections safely.",
       body: `
-Use the tree navigation on the left as the starting point for all node- and event-specific work.
+Select the current workspace in the header to choose an event or stand. Use the double arrow to switch directly to the last stand in the same area. With two stands, the other one appears immediately if the task is available there.
 
-- Select the correct node or event first.
-- The top bar contains global actions such as **Profile**, **Language**, **Logout**, and this **Guide**.
-- Tabs inside a section only switch the subsection of the currently selected node.
-- If you work on multiple events, always verify the highlighted node before changing data.
+- In a stand’s **Overview**, use the quick actions to open tills, terminals, orders, products and statistics. Select a metric for its breakdown or a product for its details.
+- In **Operations status**, open the list of affected devices or tills. The terminal app checks in every 30 seconds. After 90 seconds without a heartbeat, it appears offline. “Unknown” means no heartbeat has been received for the current registration or the terminal is unregistered. Select **Terminals online** to see each device’s last heartbeat. Unresolved offline sales only include sales already received by the server that need a retry or clarification.
+- Expand a group in the sidebar, for example **Sales** for products, tickets and tax rates. Available tasks depend on the workspace and your permissions.
+- Switching stands opens the corresponding list if you have access. If the task is unavailable, use the link in the notice to return to the previous list.
+- On small screens, open **Operations → Tills** and use **Till section** to choose from all six sections.
+- Find **Settings** and **Guide** at the bottom of the sidebar. Profile, language and logout are at the top, under the three-dot menu on smaller screens.
       `,
       links: [
         {
@@ -37,7 +39,7 @@ Use the tree navigation on the left as the starting point for all node- and even
 The overview and settings pages are the main entry point for new events and structural changes.
 
 1. Start with the **Overview** to understand the current state of the node.
-2. Move to **Settings** to maintain general event data, email texts, receipt, or customer-portal content. Edit shared FAQs and the privacy policy in **Global Settings** on the root node.
+2. Open **Settings → Workspace** to maintain general event data, email texts, receipt, or customer-portal content. Edit shared FAQs and the privacy policy in **Global Settings** on the root node.
 3. Use **Statistics** when you need to confirm whether changes already affect bookings or visitor numbers.
 
 Typical tasks in this area:
@@ -45,7 +47,6 @@ Typical tasks in this area:
 - creating a new event or child node
 - maintaining event texts and legal pages
 - reviewing SumUp, mail, or payout settings
-- preparing DSFinV-K exports
       `,
       links: [
         {
@@ -68,13 +69,6 @@ Typical tasks in this area:
           requiresNodeContext: true,
           context: "event",
         },
-        {
-          label: "DSFinV-K export",
-          description: "Open the export used for audits or accounting",
-          buildTo: helpLinkTargets.dsfinvk,
-          requiresNodeContext: true,
-          context: "event",
-        },
       ],
     },
     {
@@ -82,12 +76,12 @@ Typical tasks in this area:
       title: "Users, roles, and permissions",
       summary: "Manage user accounts, permission roles, and assignments per node.",
       body: `
-This area controls who can work in the portal and which workflows are visible.
+**People → Users & roles** controls who can work in the portal and which workflows are visible.
 
 - **Users** represent real portal accounts.
 - **Roles** bundle privileges for operational responsibilities.
-- **Role assignments** in the Users area assigns roles at the selected node. Inherited assignments are also shown there and are managed at their original node.
-- **Cashiers** in the Users area shows cash drawer balances and assigned terminals for the event.
+- Use **Role assignments** to assign roles at the selected node. Inherited assignments are also shown there and are managed at their original node.
+- **Operations → Cashiers** shows cash drawer balances and assigned terminals.
 
 The user list and user details show roles, including where they are inherited from. The assignment form edits local roles only; inherited roles remain assigned. Search assignments by name and use the column menu to filter roles.
 
@@ -210,7 +204,7 @@ Typical use cases:
       body: `
 Use these pages to prepare the operational sales setup.
 
-- **Terminals** represent physical devices.
+- Under **Terminals**, the **Online status** column appears beside each device name. Select the column header to sort the list. Hover over the status or press and hold it on a touchscreen to see the last heartbeat time. A registered device can be offline.
 - **Tills** represent the POS setup used during the event.
 - **Till profiles** and **till layouts** define behavior and UI structure.
 - **Cash registers** and **stockings** support cash-drawer workflows.
@@ -278,7 +272,6 @@ This is where the most important operational control processes come together dur
 
 - **Statistics** shows revenue, quantity, and forecast data.
 - **Payouts** bundles payout runs and pending refunds.
-- **DSFinV-K** supports fiscal exports.
 - Order and transaction details are usually opened from statistics, customer flows, or cashier workflows.
 
 For operational troubleshooting it is usually best to start from statistics or customer detail pages and drill down from there.
@@ -298,13 +291,6 @@ For operational troubleshooting it is usually best to start from statistics or c
           requiresNodeContext: true,
           context: "event",
         },
-        {
-          label: "DSFinV-K export",
-          description: "Open fiscal export workflows",
-          buildTo: helpLinkTargets.dsfinvk,
-          requiresNodeContext: true,
-          context: "event",
-        },
       ],
     },
     {
@@ -312,7 +298,8 @@ For operational troubleshooting it is usually best to start from statistics or c
       title: "Entry, TSE, SumUp, and integrations",
       summary: "Use these sections for access control, fiscalization, device management, and payment integrations.",
       body: `
-These sections matter whenever hardware, external services, or admission workflows are involved.
+Open **Operations** for entry and **Finance** for SumUp transactions. **Settings** includes TSE at the event and Headwind device management at the root.
+
 
 - **Entry** manages areas, groups, and logs for access control.
 - **TSE** manages fiscal devices and technical security equipment.

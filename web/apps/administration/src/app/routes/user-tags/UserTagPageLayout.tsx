@@ -1,6 +1,7 @@
+import { TaskTabs } from "@/components/layouts/TaskTabs";
 import { useNode } from "@/api/nodes";
 import { UserTagRoutes } from "@/app/routes";
-import { Box, Tab, Tabs } from "@mui/material";
+import { Box, Tab } from "@mui/material";
 import { Loading } from "@stustapay/components";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
@@ -32,12 +33,8 @@ export const UserTagPageLayout: React.FC = () => {
   }
 
   return (
-    <Box>
-      <Tabs
-        value={getActiveTab(location.pathname)}
-        sx={{ borderBottom: 1, borderColor: "divider" }}
-        aria-label="User Tags"
-      >
+    <Box sx={{ minWidth: 0 }}>
+      <TaskTabs label={t("userTag.userTags")} value={getActiveTab(location.pathname)}>
         <Tab label={t("userTag.find")} component={RouterLink} value={UserTagRoutes.list()} to={UserTagRoutes.list()} />
         <Tab
           label={t("userTag.createButton")}
@@ -51,7 +48,7 @@ export const UserTagPageLayout: React.FC = () => {
           value={UserTagRoutes.action("create-secret")}
           to={UserTagRoutes.action("create-secret")}
         />
-      </Tabs>
+      </TaskTabs>
       <Box sx={{ mt: 2 }}>
         <Outlet />
       </Box>

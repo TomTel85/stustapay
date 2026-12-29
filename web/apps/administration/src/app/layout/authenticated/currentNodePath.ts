@@ -15,7 +15,7 @@ const findNode = (nodeId: number, startNode: NodeSeenByUser): NodeSeenByUser | u
   return undefined;
 };
 
-export const getCurrentNodePath = (root: NodeSeenByUser, nodeId: number | null): string[] | null => {
+export const getCurrentNodePath = (root: NodeSeenByUser, nodeId: number | null, compact = false): string[] | null => {
   if (nodeId == null) {
     return null;
   }
@@ -25,7 +25,12 @@ export const getCurrentNodePath = (root: NodeSeenByUser, nodeId: number | null):
     return null;
   }
 
-  return [...currentNode.parent_ids, currentNode.id]
+  // The event can be several levels above the stand.
+  const { event_node_id: eventId, parent_ids: ancestors } = currentNode;
+  const contextId = eventId ?? ancestors[ancestors.length - 1];
+  const parents = compact ? [contextId].filter((id) => id != null && id !== currentNode.id) : ancestors;
+
+  return [...parents, currentNode.id]
     .filter((id) => id !== 0)
     .map((id) => findNode(id, root)?.name)
     .filter((name): name is string => name != null);

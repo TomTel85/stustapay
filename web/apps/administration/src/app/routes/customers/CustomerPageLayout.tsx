@@ -1,3 +1,4 @@
+import { TaskTabs } from "@/components/layouts/TaskTabs";
 import { useNode } from "@/api/nodes";
 import { CustomerRoutes } from "@/app/routes";
 import {
@@ -6,7 +7,7 @@ import {
   Search as SearchIcon,
   SwapHoriz as SwapHorizIcon,
 } from "@mui/icons-material";
-import { Box, Tab, Tabs } from "@mui/material";
+import { Box, Tab } from "@mui/material";
 import { Loading } from "@stustapay/components";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
@@ -47,12 +48,7 @@ export const CustomerPageLayout: React.FC = () => {
 
   return (
     <Box sx={{ minWidth: 0 }}>
-      <Tabs
-        value={getActiveTab(location.pathname)}
-        variant="scrollable"
-        scrollButtons="auto"
-        sx={{ borderBottom: 1, borderColor: "divider" }}
-      >
+      <TaskTabs label={t("customer.customers")} value={getActiveTab(location.pathname)}>
         <Tab
           label={t("common.overview")}
           component={RouterLink}
@@ -85,7 +81,7 @@ export const CustomerPageLayout: React.FC = () => {
           value={CustomerRoutes.action("booking-reports")}
           to={CustomerRoutes.action("booking-reports")}
         />
-      </Tabs>
+      </TaskTabs>
       <Box sx={{ mt: 2 }}>
         <Outlet />
       </Box>

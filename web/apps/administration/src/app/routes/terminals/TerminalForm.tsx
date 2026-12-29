@@ -2,7 +2,7 @@ import { NewTerminal, selectEntryAreaAll, useListEntryAreasQuery, useListUserRol
 import { useCurrentNode } from "@/hooks";
 import { FormCheckbox, FormSelect, FormTextField } from "@stustapay/form-components";
 import { Select } from "@stustapay/components";
-import { FormControl, InputLabel, MenuItem, Select as MuiSelect } from "@mui/material";
+import { FormControl, FormHelperText, InputLabel, MenuItem, Select as MuiSelect } from "@mui/material";
 import { FormikProps } from "formik";
 import { useTranslation } from "react-i18next";
 import * as React from "react";
@@ -26,11 +26,15 @@ export function TerminalForm<T extends NewTerminal>(props: TerminalFormProps<T>)
   const { data: roles } = useListUserRolesQuery({ nodeId: currentNode.id });
   const { data: registers } = useListCashRegistersAdminQuery({ nodeId: currentNode.id });
   const isDevice = values.login_mode === "device";
+  const cashDrawerEnabled = values.cash_drawer_enabled;
   const tillId = (values as NewTerminal & { till_id?: number | null }).till_id;
 
   React.useEffect(() => {
     if (values.mode === "till" && values.entry_area_id != null) {
       setFieldValue("entry_area_id", null);
+    }
+    if (values.mode !== "till" && cashDrawerEnabled != null) {
+      setFieldValue("cash_drawer_enabled", null);
     }
     if (values.mode !== "till" && values.self_service) {
       setFieldValue("self_service", false);
@@ -38,7 +42,7 @@ export function TerminalForm<T extends NewTerminal>(props: TerminalFormProps<T>)
     if (values.mode !== "till" || !values.self_service) {
       setFieldValue("app_display_mode", null);
     }
-  }, [values.mode, values.entry_area_id, values.self_service, setFieldValue]);
+  }, [values.mode, values.entry_area_id, values.self_service, cashDrawerEnabled, setFieldValue]);
 
   const showDisplayMode = values.mode === "till" && values.self_service;
 
@@ -111,6 +115,28 @@ export function TerminalForm<T extends NewTerminal>(props: TerminalFormProps<T>)
         formik={props}
         disabled={values.mode !== "till"}
       />
+      {values.mode === "till" && (
+        <FormControl fullWidth>
+          <InputLabel id="terminal-cash-drawer-label">{t("terminal.cashDrawer.label")}</InputLabel>
+          <MuiSelect
+            labelId="terminal-cash-drawer-label"
+            label={t("terminal.cashDrawer.label")}
+            value={cashDrawerEnabled == null ? "local" : cashDrawerEnabled ? "enabled" : "disabled"}
+            onChange={(event) =>
+              setFieldValue(
+                "cash_drawer_enabled",
+                event.target.value === "local" ? null : event.target.value === "enabled"
+              )
+            }
+            aria-describedby="terminal-cash-drawer-hint"
+          >
+            <MenuItem value="local">{t("terminal.cashDrawer.localDefault")}</MenuItem>
+            <MenuItem value="enabled">{t("terminal.cashDrawer.enabled")}</MenuItem>
+            <MenuItem value="disabled">{t("terminal.cashDrawer.disabled")}</MenuItem>
+          </MuiSelect>
+          <FormHelperText id="terminal-cash-drawer-hint">{t("terminal.cashDrawer.hint")}</FormHelperText>
+        </FormControl>
+      )}
       {showDisplayMode && (
         <FormControl fullWidth>
           <InputLabel id="terminal-app-display-mode-label">{t("terminal.appDisplayMode.label")}</InputLabel>

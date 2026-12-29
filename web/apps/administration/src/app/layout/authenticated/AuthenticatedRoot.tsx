@@ -18,7 +18,6 @@ import {
   Alert,
   AlertTitle,
   Box,
-  Breadcrumbs,
   Button,
   CircularProgress,
   CssBaseline,
@@ -33,13 +32,14 @@ import {
   Typography,
   useMediaQuery,
 } from "@mui/material";
-import { alpha, useTheme } from "@mui/material/styles";
+import { useTheme } from "@mui/material/styles";
 import { Loading, TestModeDisclaimer } from "@stustapay/components";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Outlet, Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
 import { MfaReminder } from "./MfaReminder";
 import { getCurrentNodePath } from "./currentNodePath";
+import { WorkspaceHeader } from "./navigation-tree/WorkspaceHeader";
 import { NavigationTree } from "./navigation-tree";
 
 const sidebarWidthKey = "administration.sidebarWidth";
@@ -79,15 +79,12 @@ export const AuthenticatedRoot: React.FC = () => {
   const user = useAppSelector(selectCurrentUser);
   const { data: currentProfile } = useGetProfileQuery(undefined, { skip: !user });
 
-  const { data: tree, isLoading: isTreeLoading, error: treeError } = useGetTreeForCurrentUserQuery();
+  const { data: tree, isLoading: isTreeLoading, error: treeError, refetch } = useGetTreeForCurrentUserQuery();
 
-  const currentNodePath = React.useMemo(() => {
-    if (!tree) {
-      return null;
-    }
-
-    return getCurrentNodePath(tree, currentNodeId);
-  }, [tree, currentNodeId]);
+  const currentNodePath = React.useMemo(
+    () => tree && getCurrentNodePath(tree, currentNodeId, isMobile),
+    [tree, currentNodeId, isMobile]
+  );
 
   React.useEffect(() => {
     if (isMobile) {
@@ -100,7 +97,7 @@ export const AuthenticatedRoot: React.FC = () => {
   React.useEffect(() => {
     if (isMobile) setOpen(false);
     setActionsAnchor(null);
-  }, [isMobile, location.pathname]);
+  }, [isMobile, location.key]);
 
   React.useEffect(() => {
     if (isMobile) return;
@@ -133,6 +130,19 @@ export const AuthenticatedRoot: React.FC = () => {
     return <Navigate to={`/login${next}`} />;
   }
 
+  if (location.pathname === "/") {
+    return <Navigate replace to={`/node/${user.node_id}`} />;
+  }
+
+  const treeFailure = (
+    <Alert severity="error">
+      <AlertTitle>{t("navigation.loadError")}</AlertTitle>
+      <Button color="inherit" onClick={() => refetch()}>
+        {t("nodes.retry")}
+      </Button>
+    </Alert>
+  );
+
   const handleDrawerOpen = () => {
     setOpen(true);
   };
@@ -164,7 +174,7 @@ export const AuthenticatedRoot: React.FC = () => {
     >
       <CssBaseline />
       <AppBar position="fixed" open={open && !isMobile}>
-        <Toolbar sx={{ gap: 1 }}>
+        <Toolbar sx={{ gap: { xs: 0.5, sm: 1 } }}>
           <IconButton
             color="inherit"
             aria-label={t("portal.openNavigation")}
@@ -174,70 +184,25 @@ export const AuthenticatedRoot: React.FC = () => {
           >
             <MenuIcon />
           </IconButton>
-          <Box
-            title={currentNodePath?.map((segment) => t(segment)).join(" / ")}
-            sx={{ flexGrow: 1, minWidth: 0, overflow: "hidden" }}
-          >
-            <Breadcrumbs
-              aria-label={t("portal.workspace")}
-              separator={<ChevronRightIcon sx={{ fontSize: 16, color: "text.disabled" }} />}
-              sx={{
-                py: 1,
-                "& .MuiBreadcrumbs-ol": { gap: 0.5, flexWrap: "nowrap" },
-                "& .MuiBreadcrumbs-li": { minWidth: 0, maxWidth: "100%", overflow: "hidden" },
-                "& .MuiBreadcrumbs-separator": { mx: 0 },
-              }}
-            >
-              {(currentNodePath?.length
-                ? isMobile
-                  ? currentNodePath.slice(-1)
-                  : currentNodePath
-                : ["portal.administration"]
-              ).map((segment, index, path) =>
-                index === path.length - 1 ? (
-                  <Box
-                    key={index}
-                    aria-current="location"
-                    sx={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 1,
-                      px: 1.5,
-                      py: 0.625,
-                      borderRadius: 2,
-                      bgcolor: alpha(theme.palette.primary.main, 0.1),
-                      border: "1px solid",
-                      borderColor: alpha(theme.palette.primary.main, 0.18),
-                      maxWidth: "100%",
-                    }}
-                  >
-                    <Box sx={{ width: 6, height: 6, borderRadius: "50%", bgcolor: "primary.main", flexShrink: 0 }} />
-                    <Typography
-                      sx={{
-                        fontWeight: 700,
-                        fontSize: { xs: "0.875rem", sm: "1rem" },
-                        lineHeight: 1.4,
-                        minWidth: 0,
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {t(segment)}
-                    </Typography>
-                  </Box>
-                ) : (
-                  <Typography key={index} color="text.secondary" noWrap sx={{ fontSize: "0.8125rem" }}>
-                    {t(segment)}
-                  </Typography>
-                )
-              )}
-            </Breadcrumbs>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            {tree && !treeError && currentNodeId != null ? (
+              <WorkspaceHeader
+                key={user.node_id}
+                nodeId={currentNodeId}
+                path={currentNodePath ?? []}
+                mobile={isMobile}
+              />
+            ) : (
+              <Typography variant="subtitle2" noWrap>
+                {t("portal.administration")}
+              </Typography>
+            )}
           </Box>
           {isMobile ? (
             <>
               <IconButton
                 color="inherit"
+                edge="end"
                 aria-label={t("actions")}
                 aria-controls={actionsAnchor ? actionsMenuId : undefined}
                 aria-haspopup="menu"
@@ -301,9 +266,11 @@ export const AuthenticatedRoot: React.FC = () => {
             </>
           ) : (
             <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexShrink: 0 }}>
-              <Button component={RouterLink} color="inherit" to={helpRoute} startIcon={<HelpOutlineIcon />}>
-                {t("help.open")}
-              </Button>
+              {!open && (
+                <Button component={RouterLink} color="inherit" to={helpRoute} startIcon={<HelpOutlineIcon />}>
+                  {t("help.open")}
+                </Button>
+              )}
               <Button component={RouterLink} color="inherit" to="/profile">
                 {t("auth.profile")}
               </Button>
@@ -332,7 +299,7 @@ export const AuthenticatedRoot: React.FC = () => {
         open={open}
         onClose={handleDrawerClose}
       >
-        <DrawerHeader sx={{ px: 2, gap: 1.5 }}>
+        <DrawerHeader sx={{ px: 2, gap: 1.5, flexShrink: 0 }}>
           <BrandLogo />
           <Typography variant="subtitle2" sx={{ flexGrow: 1, fontWeight: 700 }}>
             {t("portal.administration")}
@@ -342,15 +309,7 @@ export const AuthenticatedRoot: React.FC = () => {
           </IconButton>
         </DrawerHeader>
         <Divider />
-        {isTreeLoading ? (
-          <Loading />
-        ) : treeError ? (
-          <Alert severity="error">
-            <AlertTitle>Error loading tree data</AlertTitle>
-          </Alert>
-        ) : (
-          <NavigationTree />
-        )}
+        {isTreeLoading ? <Loading /> : treeError ? treeFailure : <NavigationTree />}
       </Drawer>
       {open && !isMobile && (
         <Box
@@ -421,15 +380,7 @@ export const AuthenticatedRoot: React.FC = () => {
         <TestModeDisclaimer testMode={config.testMode} testModeMessage={config.testModeMessage} />
         <MfaReminder />
         <React.Suspense fallback={<CircularProgress />}>
-          {isTreeLoading ? (
-            <Loading />
-          ) : treeError ? (
-            <Alert severity="error">
-              <AlertTitle>Error loading tree data</AlertTitle>
-            </Alert>
-          ) : (
-            <Outlet />
-          )}
+          {isTreeLoading ? <Loading /> : treeError ? treeFailure : <Outlet />}
         </React.Suspense>
       </Main>
     </Box>

@@ -17,11 +17,17 @@ jest.mock("@/api", () => ({
     data: {
       id: 1,
       name: "Festival",
+      privileges_at_node: ["node_administration"],
+      computed_forbidden_objects_at_node: [],
       parent_ids: [],
       children: [
         {
           id: 42,
           name: "Bar 1",
+          parent: 1,
+          event_node_id: 1,
+          privileges_at_node: ["node_administration"],
+          computed_forbidden_objects_at_node: [],
           parent_ids: [1],
           children: [],
         },
@@ -35,6 +41,12 @@ jest.mock("@/api", () => ({
       unwrap: () => Promise.resolve(),
     }),
   ],
+}));
+
+jest.mock("@/api/nodes", () => ({
+  useTreeForCurrentUser: () => require("@/api").useGetTreeForCurrentUserQuery().data,
+  findNode: (id: number, root: { id: number; children: { id: number }[] }) =>
+    root.id === id ? root : root.children.find((child) => child.id === id),
 }));
 
 jest.mock("@/api/common", () => ({
@@ -64,6 +76,7 @@ jest.mock("@/store", () => ({
   useAppDispatch: () => jest.fn(),
   useAppSelector: () => ({
     login: "admin",
+    node_id: 42,
   }),
 }));
 
@@ -112,6 +125,20 @@ describe("AuthenticatedRoot", () => {
     });
   });
 
+  test("opens the user's workspace overview on the portal landing route", () => {
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route element={<AuthenticatedRoot />}>
+            <Route path="/" element={<div>Landing</div>} />
+            <Route path="/node/42" element={<div>Workspace overview</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    );
+    expect(screen.getByText("Workspace overview")).toBeTruthy();
+  });
+
   test("renders a help shortcut that preserves the current node context", () => {
     render(
       <MemoryRouter initialEntries={["/node/42/products"]}>
@@ -123,6 +150,7 @@ describe("AuthenticatedRoot", () => {
       </MemoryRouter>
     );
 
+    fireEvent.click(screen.getByRole("button", { name: "portal.closeNavigation" }));
     expect(screen.getByRole("link", { name: "help.open" }).getAttribute("href")).toBe("/help?nodeId=42");
   });
 
@@ -213,8 +241,9 @@ describe("AuthenticatedRoot", () => {
     }));
     renderLayout();
     expect(window.localStorage.getItem("administration.sidebarWidth")).toBe("450");
-    expect(screen.queryByText("Festival")).toBeNull();
+    expect(screen.getByText("Festival")).toBeTruthy();
     expect(screen.getByText("Bar 1").closest("[aria-current]")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "navigation.switchWorkspace" })).toBeTruthy();
     expect(screen.queryByTestId("language-select")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "actions" }));
     expect(screen.getByRole("menuitem", { name: "help.open" }).getAttribute("href")).toBe("/help?nodeId=42");

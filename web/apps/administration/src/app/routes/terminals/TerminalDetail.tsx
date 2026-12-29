@@ -97,6 +97,7 @@ export const TerminalDetail: React.FC = () => {
   const till = terminal.till_id != null ? selectTillById(tills, terminal.till_id) : undefined;
   const entryArea =
     terminal.entry_area_id != null && entryAreas ? selectEntryAreaById(entryAreas, terminal.entry_area_id) : undefined;
+  const cashDrawerEnabled = terminal.cash_drawer_enabled;
   const headwindMapping = headwindMappings?.find((entry) => entry.terminal_id === terminal.id);
 
   const openConfirmDeleteDialog = () => {
@@ -204,6 +205,14 @@ export const TerminalDetail: React.FC = () => {
         <DetailField label={t("common.description")} value={terminal.description} />
         <DetailField label={t("terminal.mode.label")} value={t(`terminal.mode.${terminal.mode}`)} />
         <DetailBoolField label={t("terminal.selfService")} value={terminal.self_service ?? false} />
+        {terminal.mode === "till" && (
+          <DetailField
+            label={t("terminal.cashDrawer.label")}
+            value={t(
+              `terminal.cashDrawer.${cashDrawerEnabled == null ? "localDefault" : cashDrawerEnabled ? "enabled" : "disabled"}`
+            )}
+          />
+        )}
         {terminal.mode === "till" && terminal.self_service && (
           <DetailField
             label={t("terminal.appDisplayMode.label")}

@@ -35,7 +35,6 @@ describe("UserPageLayout", () => {
           <Route path="/node/:nodeId/*" element={<UserPageLayout />}>
             <Route path="users/*" element={<div>users page</div>} />
             <Route path="user-to-roles/*" element={<div>assignments page</div>} />
-            <Route path="cashiers/*" element={<div>cashiers page</div>} />
           </Route>
         </Routes>
       </MemoryRouter>
@@ -50,27 +49,14 @@ describe("UserPageLayout", () => {
     ["/node/5/users", "user.users"],
     ["/node/5/user-to-roles", "userToRoles"],
     ["/node/5/user-to-roles/12/edit", "userToRoles"],
-    ["/node/5/cashiers", "cashiers"],
-    ["/node/5/cashiers/12/close-out", "cashiers"],
-    ["/node/5/cashiers/12/shifts/34", "cashiers"],
   ])("renders tabs and selects the matching tab at %s", (path, selectedTab) => {
     renderAt(path);
 
     expect(screen.getByRole("tab", { name: "user.users" }).getAttribute("href")).toBe("/node/5/users");
     expect(screen.getByRole("tab", { name: "user.roles" }).getAttribute("href")).toBe("/node/5/users/roles");
     expect(screen.getByRole("tab", { name: "userToRoles" }).getAttribute("href")).toBe("/node/5/user-to-roles");
-    expect(screen.getByRole("tab", { name: "cashiers" }).getAttribute("href")).toBe("/node/5/cashiers");
-    expect(screen.getByRole("tab", { name: selectedTab }).getAttribute("aria-selected")).toBe("true");
-  });
-
-  test.each([
-    { event: null },
-    { privileges_at_node: ["user_management"] },
-    { computed_forbidden_objects_at_node: ["user", "user_role"] },
-  ])("hides cashiers when the previous menu requirements are not met: %o", (overrides) => {
-    mockUseNode.mockReturnValue({ node: { ...node, ...overrides } });
-    renderAt("/node/5/users");
     expect(screen.queryByRole("tab", { name: "cashiers" })).toBeNull();
+    expect(screen.getByRole("tab", { name: selectedTab }).getAttribute("aria-selected")).toBe("true");
   });
 
   test("hides the roles tab when user roles are forbidden, while keeping assignments available", () => {

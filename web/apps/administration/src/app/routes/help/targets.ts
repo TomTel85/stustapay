@@ -48,5 +48,4 @@ export const helpLinkTargets = {
   tses: (nodeId: number) => TseRoutes.list(nodeId),
   sumup: (nodeId: number) => SumUpTransactionRoutes.list(nodeId),
   mdm: (_nodeId: number) => MdmRoutes.list(0),
-  dsfinvk: (nodeId: number) => `/node/${nodeId}/dsfinvk`,
 } as const;

@@ -100,6 +100,7 @@ describe("TerminalForm", () => {
     entry_area_id: number | null;
     self_service: boolean;
     app_display_mode: "day" | "night" | null;
+    cash_drawer_enabled?: boolean | null;
     login_mode?: "personal" | "device";
     device_role_id?: number | null;
     device_cash_register_id?: number | null;
@@ -163,6 +164,54 @@ describe("TerminalForm", () => {
 
     expect(screen.getByLabelText("terminal.appDisplayMode.label")).toBeTruthy();
   });
+
+  test.each(["personal", "device"] as const)(
+    "shows and updates the cash drawer setting for %s login",
+    async (login_mode) => {
+      renderForm({
+        name: "Terminal",
+        description: null,
+        mode: "till",
+        entry_area_id: null,
+        self_service: false,
+        app_display_mode: null,
+        cash_drawer_enabled: null,
+        login_mode,
+      });
+      const selector = screen.getByLabelText("terminal.cashDrawer.label");
+      expect(selector.textContent).toContain("terminal.cashDrawer.localDefault");
+      for (const [option, expected] of [
+        ["enabled", true],
+        ["disabled", false],
+        ["localDefault", null],
+      ] as const) {
+        fireEvent.mouseDown(selector);
+        fireEvent.click(screen.getByRole("option", { name: `terminal.cashDrawer.${option}` }));
+        await waitFor(() => {
+          expect(JSON.parse(screen.getByTestId("form-values").textContent ?? "{}").cash_drawer_enabled).toBe(expected);
+        });
+      }
+      fireEvent.change(screen.getByLabelText("terminal.mode.label"), { target: { value: "entry" } });
+      expect(screen.queryByLabelText("terminal.cashDrawer.label")).toBeNull();
+    }
+  );
+
+  test("clears the cash drawer override when leaving till mode", async () => {
+    renderForm({
+      name: "Terminal",
+      description: null,
+      mode: "till",
+      entry_area_id: null,
+      self_service: false,
+      app_display_mode: null,
+      cash_drawer_enabled: true,
+    });
+    fireEvent.change(screen.getByLabelText("terminal.mode.label"), { target: { value: "entry" } });
+    await waitFor(() => {
+      expect(JSON.parse(screen.getByTestId("form-values").textContent ?? "{}").cash_drawer_enabled).toBeNull();
+    });
+  });
+
   test("switching back to personal login clears device configuration", async () => {
     renderForm({ name: "Device", description: null, mode: "till", entry_area_id: null,
       self_service: false, app_display_mode: null, login_mode: "device",

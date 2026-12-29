@@ -309,25 +309,20 @@ const router = createBrowserRouter([
             element: <PrivilegeGuard privilege="node_administration" />,
             children: [
               {
-                element: <UserPageLayout />,
-                children: [
-                  {
-                    index: true,
-                    element: <CashierList />,
-                  },
-                  {
-                    path: ":cashierId",
-                    element: <CashierDetail />,
-                  },
-                  {
-                    path: ":cashierId/close-out",
-                    element: <CashierCloseOut />,
-                  },
-                  {
-                    path: ":cashierId/shifts/:shiftId",
-                    element: <CashierShiftDetail />,
-                  },
-                ],
+                index: true,
+                element: <CashierList />,
+              },
+              {
+                path: ":cashierId",
+                element: <CashierDetail />,
+              },
+              {
+                path: ":cashierId/close-out",
+                element: <CashierCloseOut />,
+              },
+              {
+                path: ":cashierId/shifts/:shiftId",
+                element: <CashierShiftDetail />,
               },
             ],
           },

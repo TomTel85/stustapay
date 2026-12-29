@@ -1,6 +1,7 @@
+import { TaskTabs } from "@/components/layouts/TaskTabs";
 import { useNode } from "@/api/nodes";
 import { EntryAreaRoutes, EntryGroupRoutes, EntryLogRoutes } from "@/app/routes";
-import { Box, Tab, Tabs } from "@mui/material";
+import { Box, Tab } from "@mui/material";
 import { Loading } from "@stustapay/components";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
@@ -31,8 +32,8 @@ export const EntryPageLayout: React.FC = () => {
   }
 
   return (
-    <Box>
-      <Tabs value={getActiveTab(location.pathname)} sx={{ borderBottom: 1, borderColor: "divider" }}>
+    <Box sx={{ minWidth: 0 }}>
+      <TaskTabs label={t("entry.entry")} value={getActiveTab(location.pathname)}>
         <Tab label={t("entry.areas")} component={RouterLink} value={EntryAreaRoutes.list()} to={EntryAreaRoutes.list()} />
         <Tab
           label={t("entry.groups")}
@@ -46,7 +47,7 @@ export const EntryPageLayout: React.FC = () => {
           value={EntryLogRoutes.list()}
           to={EntryLogRoutes.list()}
         />
-      </Tabs>
+      </TaskTabs>
       <Box sx={{ mt: 2 }}>
         <Outlet />
       </Box>

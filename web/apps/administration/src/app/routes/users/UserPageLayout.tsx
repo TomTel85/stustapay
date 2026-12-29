@@ -1,15 +1,13 @@
+import { TaskTabs } from "@/components/layouts/TaskTabs";
 import { useNode } from "@/api/nodes";
-import { CashierRoutes, UserRoleRoutes, UserRoutes, UserToRoleRoutes } from "@/app/routes";
-import { Box, Tab, Tabs } from "@mui/material";
+import { UserRoleRoutes, UserRoutes, UserToRoleRoutes } from "@/app/routes";
+import { Box, Tab } from "@mui/material";
 import { Loading } from "@stustapay/components";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 import { Outlet, Link as RouterLink, useLocation, useParams } from "react-router-dom";
 
-const getActiveTab = (location: string, nodeId: number, showCashiers: boolean) => {
-  if (showCashiers && location.startsWith(CashierRoutes.list(nodeId))) {
-    return CashierRoutes.list(nodeId);
-  }
+const getActiveTab = (location: string, nodeId: number) => {
   if (location.startsWith(UserToRoleRoutes.list(nodeId))) {
     return UserToRoleRoutes.list(nodeId);
   }
@@ -34,26 +32,9 @@ export const UserPageLayout: React.FC = () => {
     return <Loading />;
   }
 
-  const showCashiers =
-    node.event != null &&
-    node.privileges_at_node.includes("node_administration") &&
-    (!node.computed_forbidden_objects_at_node.includes("user") ||
-      !node.computed_forbidden_objects_at_node.includes("user_role"));
-
   return (
     <Box sx={{ minWidth: 0 }}>
-      <Tabs
-        value={getActiveTab(location.pathname, node.id, showCashiers)}
-        variant="scrollable"
-        scrollButtons="auto"
-        allowScrollButtonsMobile
-        sx={{
-          borderBottom: 1,
-          borderColor: "divider",
-          "& .MuiTab-root": { minWidth: { xs: "auto", sm: 90 }, px: { xs: 1.5, sm: 2 } },
-        }}
-        aria-label={t("users")}
-      >
+      <TaskTabs label={t("users")} value={getActiveTab(location.pathname, node.id)}>
         <Tab
           label={t("user.users")}
           component={RouterLink}
@@ -74,15 +55,7 @@ export const UserPageLayout: React.FC = () => {
           value={UserToRoleRoutes.list(node.id)}
           to={UserToRoleRoutes.list(node.id)}
         />
-        {showCashiers && (
-          <Tab
-            label={t("cashiers")}
-            component={RouterLink}
-            value={CashierRoutes.list(node.id)}
-            to={CashierRoutes.list(node.id)}
-          />
-        )}
-      </Tabs>
+      </TaskTabs>
       <Box sx={{ mt: 2 }}>
         <Outlet />
       </Box>

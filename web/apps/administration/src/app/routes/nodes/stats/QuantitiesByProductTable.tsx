@@ -23,6 +23,7 @@ import { SortableTableHeader } from "@/components/tables/SortableTableHeader";
 import { useFilterableTable } from "@/hooks/useFilterableTable";
 
 export type QuantitiesByProductTableProps = {
+  group?: "products" | "deposits";
   productId?: number;
   enabled?: boolean;
   isLoading?: boolean;
@@ -37,6 +38,7 @@ type ProductRow = {
 };
 
 export const QuantitiesByProductTable: React.FC<QuantitiesByProductTableProps> = ({
+  group,
   productId,
   enabled = true,
   isLoading = false,
@@ -52,8 +54,10 @@ export const QuantitiesByProductTable: React.FC<QuantitiesByProductTableProps> =
   const tableData: ProductRow[] = React.useMemo(() => {
     if (!data) return [];
 
-    // Combine product and deposit stats
-    let allProducts = [...(data.product_overall_stats || []), ...(data.deposit_overall_stats || [])];
+    let allProducts = [
+      ...(group === "deposits" ? [] : data.product_overall_stats),
+      ...(group === "products" ? [] : data.deposit_overall_stats),
+    ];
 
     // Filter by productId if specified
     if (productId !== undefined) {
@@ -66,14 +70,9 @@ export const QuantitiesByProductTable: React.FC<QuantitiesByProductTableProps> =
       quantity: product.count,
       revenue: product.revenue,
     }));
-  }, [data, productId]);
+  }, [data, productId, group]);
 
-  const {
-    filteredData,
-    sortField,
-    sortDirection,
-    setSort,
-  } = useFilterableTable({
+  const { filteredData, sortField, sortDirection, setSort } = useFilterableTable({
     data: tableData,
     searchFields: ["productName"],
     defaultSort: { field: "quantity", direction: "desc" },

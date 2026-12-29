@@ -11,7 +11,6 @@ const mockUseNode = jest.fn();
 jest.mock("@/api", () => ({ useNode: (...args: unknown[]) => mockUseNode(...args) }));
 jest.mock("@/api/nodes", () => ({ useTreeForCurrentUser: () => ({ id: 42 }) }));
 jest.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-jest.mock("./EventPageLayout", () => ({ EventPageLayout: () => <div>Event layout</div> }));
 
 const { MemoryRouter, Route, Routes } = require("react-router-dom");
 const { NodePageLayout } = require("./NodePageLayout");
@@ -45,6 +44,6 @@ describe("NodePageLayout", () => {
       </MemoryRouter>
     );
     expect(screen.getByText("Workspace content")).toBeTruthy();
-    expect(screen.getByRole("tablist", { name: "portal.workspace" })).toBeTruthy();
+    expect(screen.queryByRole("tablist")).toBeNull();
   });
 });

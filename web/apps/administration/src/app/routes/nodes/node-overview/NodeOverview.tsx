@@ -5,8 +5,8 @@ import * as React from "react";
 import { EventOverview } from "../event-overview";
 import { Alert, Button, Stack, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
-import { Link as RouterLink, Navigate } from "react-router-dom";
-import { NodeTillsOverview } from "./NodeTillsOverview";
+import { Link as RouterLink, Navigate, useLocation } from "react-router-dom";
+import { StandDashboard } from "./StandDashboard";
 import { OverviewLinkList } from "./OverviewLinkList";
 
 type ActionableNodeTarget = {
@@ -103,6 +103,7 @@ const EventOverviewFallback: React.FC<{ actionableNodes: ActionableNodeTarget[] 
 export const NodeOverview: React.FC = () => {
   const { t } = useTranslation();
   const { currentNode } = useCurrentNode();
+  const { state } = useLocation();
   const canAdminNode = useCurrentUserHasPrivilege("node_administration");
   const canViewStats = useCurrentUserHasPrivilege("view_node_stats");
   const childrenTitleId = React.useId();
@@ -114,11 +115,11 @@ export const NodeOverview: React.FC = () => {
     currentNode.event != null && !canAdminNode && !canViewStats && nearestActionableNodes.length === 1;
 
   if (shouldRedirectScopedEventRoot) {
-    return <Navigate replace to={nearestActionableNodes[0].route} />;
+    return <Navigate replace state={state} to={nearestActionableNodes[0].route} />;
   }
 
   if (isInEventContext && !canAdminNode && canViewStats) {
-    return <Navigate replace to={`/node/${currentNode.id}/stats`} />;
+    return <Navigate replace state={state} to={`/node/${currentNode.id}/stats`} />;
   }
 
   if (currentNode.event != null && !canAdminNode) {
@@ -150,9 +151,6 @@ export const NodeOverview: React.FC = () => {
     );
   }
 
-  const canShowTills =
-    isInEventContext && canAdminNode && !currentNode.computed_forbidden_objects_at_node.includes("till");
-
   return (
     <Stack spacing={3}>
       <Stack spacing={0.5} component="header" sx={{ overflowWrap: "anywhere" }}>
@@ -161,7 +159,7 @@ export const NodeOverview: React.FC = () => {
         </Typography>
         {currentNode.description && <Typography color="text.secondary">{currentNode.description}</Typography>}
       </Stack>
-      {subareas || (canShowTills && <NodeTillsOverview node={currentNode} />)}
+      {subareas || (isInEventContext && canAdminNode && <StandDashboard key={currentNode.id} node={currentNode} />)}
     </Stack>
   );
 };

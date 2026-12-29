@@ -1,19 +1,5 @@
-import { TextDecoder, TextEncoder } from "util";
-
-import { NodeSeenByUser } from "@/api";
-
-(globalThis as typeof globalThis & { TextEncoder: typeof TextEncoder; TextDecoder: typeof TextDecoder }).TextEncoder =
-  TextEncoder;
-(globalThis as typeof globalThis & { TextEncoder: typeof TextEncoder; TextDecoder: typeof TextDecoder }).TextDecoder =
-  TextDecoder;
-
-jest.mock("@/i18n", () => ({
-  i18n: {
-    t: (key: string) => key,
-  },
-}));
-
-const { isMenuEntryValidAtNode, nodeMenuEntryDefinitions } = require("./NodeMenu");
+import type { NodeSeenByUser } from "@/api";
+import { getActiveTask, isMenuEntryValidAtNode, menuEntries, workspaceDestination } from "./menu";
 
 const createNode = (privileges_at_node: string[]): NodeSeenByUser =>
   ({
@@ -39,7 +25,7 @@ const createRootNode = (privileges_at_node: string[]): NodeSeenByUser =>
 
 const findEntryByRoute = (path: string) => {
   const node = createNode(["node_administration", "user_management", "entry_management"]);
-  const entry = nodeMenuEntryDefinitions.find((menuEntry) => menuEntry.route(node) === path);
+  const entry = menuEntries.find((menuEntry) => menuEntry.list(node.id) === path);
 
   if (entry == null) {
     throw new Error(`Could not find menu entry for route ${path}`);
@@ -49,11 +35,11 @@ const findEntryByRoute = (path: string) => {
 };
 
 describe("isMenuEntryValidAtNode", () => {
-  test("shows reports as the first menu entry for statistics viewers", () => {
+  test("shows only analytics for statistics viewers", () => {
     const node = createNode(["view_node_stats"]);
-
-    expect(nodeMenuEntryDefinitions[0].route(node)).toBe("/node/7/reports");
-    expect(isMenuEntryValidAtNode(nodeMenuEntryDefinitions[0], node)).toBe(true);
+    expect(
+      menuEntries.filter((entry) => isMenuEntryValidAtNode(entry, node)).map((entry) => entry.list(node.id))
+    ).toEqual(["/node/7/stats", "/node/7/reports"]);
   });
 
   test("hides terminal and till entries without node administration access", () => {
@@ -89,8 +75,8 @@ describe("isMenuEntryValidAtNode", () => {
     node.computed_forbidden_objects_at_node = ["user", "user_role"];
 
     expect(isMenuEntryValidAtNode(findEntryByRoute("/node/7/users"), node)).toBe(true);
-    expect(nodeMenuEntryDefinitions.some((entry) => entry.route(node) === "/node/7/user-to-roles")).toBe(false);
-    expect(nodeMenuEntryDefinitions.some((entry) => entry.route(node) === "/node/7/cashiers")).toBe(false);
+    expect(menuEntries.some((entry) => entry.list(node.id) === "/node/7/user-to-roles")).toBe(false);
+    expect(isMenuEntryValidAtNode(findEntryByRoute("/node/7/cashiers"), node)).toBe(false);
   });
 
   test("shows entry management entry when entry management is granted", () => {
@@ -100,7 +86,7 @@ describe("isMenuEntryValidAtNode", () => {
   });
 
   test("shows Headwind management only at the root node", () => {
-    const headwindEntry = nodeMenuEntryDefinitions.find((entry) => entry.label === "mdm.headwindDevices");
+    const headwindEntry = menuEntries.find((entry) => entry.label === "mdm.headwindDevices");
     if (headwindEntry == null) {
       throw new Error("Could not find Headwind menu entry");
     }
@@ -114,5 +100,52 @@ describe("isMenuEntryValidAtNode", () => {
     const node = createNode(["customer_management"]);
 
     expect(isMenuEntryValidAtNode(findEntryByRoute("/node/7/customers"), node)).toBe(true);
+  });
+});
+
+describe("workspace navigation", () => {
+  const admin = createNode(["node_administration", "entry_management"]);
+  const target = { ...admin, id: 8 };
+
+  test.each([
+    ["users/roles/1/edit", "users", "users/roles"],
+    ["user-to-roles/2/edit", "users", "user-to-roles"],
+    ["cashiers/5/shifts/12", "cashiers", "cashiers"],
+    ["entry/groups/7/edit", "entry/areas", "entry/groups"],
+    ["entry/logs", "entry/areas", "entry/logs"],
+    ["tills/layouts/23/edit", "tills", "tills/layouts"],
+    ["products/new", "products", "products"],
+    ["tax-rates/3/edit", "tax-rates", "tax-rates"],
+  ])("highlights the parent and switches to the authorized list from %s", (path, parent, destination) => {
+    const task = getActiveTask(admin, "/node/7/" + path);
+    expect(task?.entry.list(7)).toBe("/node/7/" + parent);
+    expect(workspaceDestination(target, task)).toBe("/node/8/" + destination);
+  });
+
+  test("keeps the unfinished DSFinV-K export out of the admin menu", () => {
+    expect(menuEntries.some((entry) => entry.list(admin.id) === "/node/7/dsfinvk")).toBe(false);
+  });
+
+  test("never matches partial paths or another workspace", () => {
+    expect(getActiveTask(admin, "/node/70/users")).toBeUndefined();
+    expect(getActiveTask(admin, "/node/7/users-other")).toBeUndefined();
+  });
+
+  test("falls back to overview for missing privileges, forbidden objects and event-only tasks", () => {
+    const task = getActiveTask(admin, "/node/7/tills/23");
+    expect(workspaceDestination(createNode([]), task)).toBe("/node/7");
+    expect(workspaceDestination({ ...target, computed_forbidden_objects_at_node: ["till"] }, task)).toBe("/node/8");
+    for (const path of ["system-accounts", "tax-rates", "cashiers", "entry/areas", "payout-runs"]) {
+      const active = getActiveTask(admin, "/node/7/" + path);
+      expect(active).toBeDefined();
+      expect(workspaceDestination({ ...target, event: null }, active)).toBe("/node/8");
+    }
+  });
+
+  test("does not offer admin-only destinations to payout managers", () => {
+    const node = createNode(["payout_management"]);
+    expect(
+      menuEntries.filter((entry) => isMenuEntryValidAtNode(entry, node)).map((entry) => entry.list(node.id))
+    ).toEqual(["/node/7/payout-runs"]);
   });
 });

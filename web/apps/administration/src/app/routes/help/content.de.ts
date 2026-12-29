@@ -8,12 +8,14 @@ export const helpContentDe: HelpContent = {
       title: "Einstieg und Navigation",
       summary: "So findest du dich im Portal zurecht und wechselst zwischen Events und Bereichen.",
       body: `
-Nutze die linke Baum-Navigation als Ausgangspunkt für alle eventbezogenen Aufgaben.
+Tippe in der Kopfzeile auf den aktuellen Arbeitsbereich, um eine Veranstaltung oder einen Stand zu wählen. Mit dem Doppelpfeil wechselst du direkt zum zuletzt verwendeten Stand im selben Bereich. Bei zwei Ständen erscheint der jeweils andere sofort, sofern die Aufgabe dort verfügbar ist.
 
-- Wähle zuerst den passenden Knoten oder das richtige Event im linken Menü.
-- Die obere Leiste enthält globale Aktionen wie **Profil**, **Sprache**, **Abmelden** und diese **Anleitung**.
-- Die Tabs innerhalb eines Bereichs wechseln nur den Unterbereich des aktuell gewählten Knotens.
-- Wenn du zwischen mehreren Events arbeitest, kontrolliere vor Änderungen immer den aktuell markierten Knoten.
+- In der **Übersicht** eines Stands führen die Schnellaktionen direkt zu Kassen, Terminals, Bestellungen, Produkten und Statistiken. Tippe auf eine Kennzahl für die Auswertung oder auf ein Produkt für seine Details.
+- Öffne im **Betriebsstatus** die Liste der betroffenen Geräte oder Kassen. Die Kassen-App meldet sich alle 30 Sekunden beim Server. Nach 90 Sekunden ohne Meldung gilt sie als offline. „Unbekannt“ bedeutet, dass für die aktuelle Registrierung noch keine Meldung vorliegt oder das Gerät nicht registriert ist. Tippe auf **Terminals online**, um die letzte Meldung je Gerät zu sehen. Offene Offline-Buchungen umfassen nur an den Server übermittelte Verkäufe, die noch abgeglichen oder geklärt werden müssen.
+- Öffne eine Gruppe in der Seitenleiste, zum Beispiel **Verkauf** für Produkte, Tickets und Steuersätze. Welche Aufgaben du siehst, hängt vom Arbeitsbereich und deinen Rechten ab.
+- Wechselst du den Stand, öffnet sich die passende Liste im neuen Bereich, sofern du dort Zugriff hast. Ist die Aufgabe dort nicht verfügbar, führt dich der Link im Hinweis zurück zur bisherigen Liste.
+- Auf kleinen Bildschirmen findest du unter **Betrieb → Kassen** alle sechs Bereiche im Auswahlfeld **Kassenbereich**.
+- **Einstellungen** und **Anleitung** findest du unten in der Seitenleiste. Profil, Sprache und Abmelden stehen oben, auf kleinen Bildschirmen im Menü mit den drei Punkten.
       `,
       links: [
         {
@@ -37,7 +39,7 @@ Nutze die linke Baum-Navigation als Ausgangspunkt für alle eventbezogenen Aufga
 Die Übersichts- und Einstellungsseiten sind der richtige Einstieg für neue Events oder Strukturänderungen.
 
 1. Öffne zuerst die **Übersicht**, um den aktuellen Status des Knotens zu prüfen.
-2. Wechsle danach in **Einstellungen**, um allgemeine Eventdaten, E-Mail-Texte, Bon- oder Customer-Portal-Inhalte zu pflegen. Die gemeinsamen FAQs und die Datenschutzerklärung bearbeitest du in den **globalen Einstellungen** des Wurzelknotens.
+2. Öffne **Einstellungen → Arbeitsbereich**, um allgemeine Eventdaten, E-Mail-Texte, Bon- oder Customer-Portal-Inhalte zu pflegen. Die gemeinsamen FAQs und die Datenschutzerklärung bearbeitest du in den **globalen Einstellungen** des Wurzelknotens.
 3. Nutze **Statistiken**, wenn du prüfen willst, ob sich Änderungen bereits in Buchungen oder Besucherzahlen auswirken.
 
 Typische Aufgaben in diesem Bereich:
@@ -45,7 +47,6 @@ Typische Aufgaben in diesem Bereich:
 - neues Event oder Kindknoten anlegen
 - Eventtexte und rechtliche Seiten pflegen
 - SumUp-, Mail- oder Auszahlungsparameter prüfen
-- DSFinV-K-Export vorbereiten
       `,
       links: [
         {
@@ -68,13 +69,6 @@ Typische Aufgaben in diesem Bereich:
           requiresNodeContext: true,
           context: "event",
         },
-        {
-          label: "DSFinV-K Export",
-          description: "Export für Kassenprüfungen oder Buchhaltung aufrufen",
-          buildTo: helpLinkTargets.dsfinvk,
-          requiresNodeContext: true,
-          context: "event",
-        },
       ],
     },
     {
@@ -82,12 +76,12 @@ Typische Aufgaben in diesem Bereich:
       title: "Benutzer, Rollen und Rechte",
       summary: "Verwalte Benutzerkonten, Rollen und die Zuordnung von Rechten im Event.",
       body: `
-In diesem Bereich steuerst du, wer im Portal arbeiten darf und welche Aufgaben sichtbar sind.
+Unter **Personen → Benutzer & Rollen** steuerst du, wer im Portal arbeiten darf und welche Aufgaben sichtbar sind.
 
 - **Benutzer** verwalten reale Accounts mit Login und Profil.
 - **Rollen** bündeln Berechtigungen für bestimmte Aufgabenbereiche.
-- **Rollenzuordnungen** im Benutzerbereich weist Rollen am ausgewählten Knoten zu. Geerbte Zuordnungen werden dort ebenfalls angezeigt und am Ursprungsknoten gepflegt.
-- **Kassierer** im Benutzerbereich zeigt im Event die Kassenbestände und zugeordneten Terminals.
+- Unter **Rollenzuordnungen** weist du Rollen am ausgewählten Knoten zu. Geerbte Zuordnungen werden dort ebenfalls angezeigt und am Ursprungsknoten gepflegt.
+- Unter **Betrieb → Kassierer** siehst du die Kassenbestände und zugeordneten Terminals.
 
 Die Benutzerliste und die Benutzerdetails zeigen die Rollen einschließlich ihrer geerbten Herkunft. Im Zuordnungsformular bearbeitest du nur lokale Rollen; geerbte Rollen bleiben erhalten. Die Zuordnungsliste lässt sich nach Namen durchsuchen und über das Spaltenmenü nach Rollen filtern.
 
@@ -210,7 +204,7 @@ Typische Einsätze:
       body: `
 Hier bereitest du den operativen Verkauf am Event vor.
 
-- **Terminals** verwalten physische Geräte und ihre Zuordnung.
+- Unter **Terminals** siehst du neben dem Gerätenamen den **Online-Status**. Sortiere die Liste über den Spaltenkopf. Zeige mit der Maus auf den Status oder halte ihn auf dem Touchscreen gedrückt, um den Zeitpunkt der letzten Meldung zu sehen. Auch ein registriertes Gerät kann offline sein.
 - **Kassen** enthalten die operative Logik am POS.
 - **Kassenprofile** und **Kassenlayouts** steuern Verhalten und Oberfläche.
 - **Registrierkassen** und **Bestückungen** helfen bei Bargeld- und Schubladenprozessen.
@@ -274,11 +268,10 @@ Empfohlener Workflow für **Produkt -> Layout -> Profil -> Kasse**:
       title: "Bestellungen, Auszahlungen, Statistiken und Exporte",
       summary: "Nutze diese Bereiche für Controlling, Support und Abschlussarbeiten.",
       body: `
-Während des Events und beim Abschluss laufen hier die wichtigsten Kontrollprozesse zusammen.
+Unter **Finanzen** findest du Auszahlungsläufe, SumUp-Transaktionen und Systemkonten. Öffne **Auswertungen** für Statistiken und PDF-Berichte.
 
 - **Statistiken** zeigen Umsatz-, Mengen- und Prognosedaten.
 - **Auszahlungen** bündeln Auszahlungsläufe und offene Rückzahlungen.
-- **DSFinV-K** unterstützt steuerliche Exporte.
 - Bestell- und Transaktionsdetails werden meist aus Statistiken, Kunden- oder Kassiervorgängen heraus geöffnet.
 
 Für operative Nachverfolgung ist es sinnvoll, zuerst in die Statistiken oder Kundendetails zu gehen und von dort in einzelne Vorgänge zu springen.
@@ -298,13 +291,6 @@ Für operative Nachverfolgung ist es sinnvoll, zuerst in die Statistiken oder Ku
           requiresNodeContext: true,
           context: "event",
         },
-        {
-          label: "DSFinV-K Export",
-          description: "Steuerrelevante Exporte öffnen",
-          buildTo: helpLinkTargets.dsfinvk,
-          requiresNodeContext: true,
-          context: "event",
-        },
       ],
     },
     {
@@ -312,7 +298,7 @@ Für operative Nachverfolgung ist es sinnvoll, zuerst in die Statistiken oder Ku
       title: "Entry, TSE, SumUp und Integrationen",
       summary: "Hier findest du die Bereiche für Einlass, Fiskalisierung, mobile Geräte und Zahlungsintegrationen.",
       body: `
-Diese Bereiche sind besonders wichtig, wenn Hardware, externe Dienste oder Einlassprozesse beteiligt sind.
+Öffne **Betrieb** für den Einlass und **Finanzen** für SumUp-Transaktionen. **Einstellungen** enthält im Event die TSE und am Wurzelknoten die Headwind-Geräteverwaltung.
 
 - **Entry** verwaltet Bereiche, Gruppen und Logs für den Zutritt.
 - **TSE** verwaltet Fiskalisierung und technische Sicherheitseinrichtungen.

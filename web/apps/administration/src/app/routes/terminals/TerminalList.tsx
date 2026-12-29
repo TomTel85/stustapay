@@ -1,5 +1,5 @@
 import {
-  Terminal,
+  TerminalWithStatus,
   selectEntryAreaById,
   selectTerminalAll,
   selectTillById,
@@ -14,8 +14,14 @@ import { useListHeadwindMappingsQuery } from "@/api/mdm";
 import { MdmRoutes, TerminalRoutes, TillRoutes } from "@/app/routes";
 import { ListLayout } from "@/components";
 import { useCurrentNode, useCurrentUserHasPrivilege, useCurrentUserHasPrivilegeAtNode, useRenderNode } from "@/hooks";
-import { Delete as DeleteIcon, Edit as EditIcon } from "@mui/icons-material";
-import { Link, Tooltip } from "@mui/material";
+import {
+  CheckCircleOutline,
+  Delete as DeleteIcon,
+  Edit as EditIcon,
+  ErrorOutline,
+  HelpOutline,
+} from "@mui/icons-material";
+import { Alert, Box, Button, Link, Tooltip } from "@mui/material";
 import { DataGrid, GridActionsCellItem, GridColDef } from "@stustapay/framework";
 import { Loading } from "@stustapay/components";
 import { getUserName } from "@stustapay/models";
@@ -23,6 +29,8 @@ import { useOpenModal } from "@stustapay/modal-provider";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink, useNavigate } from "react-router-dom";
+import { statsQueryOptions } from "../nodes/stats/queryOptions";
+import { useTerminalStatus } from "./useTerminalStatus";
 
 const getHeadwindDeviceLabel = (
   deviceName?: string | null,
@@ -38,18 +46,9 @@ export const TerminalList: React.FC = () => {
   const canManageTerminalsAtNode = useCurrentUserHasPrivilegeAtNode(TerminalRoutes.privilege);
   const navigate = useNavigate();
   const openModal = useOpenModal();
+  const { statusLabel, lastContact } = useTerminalStatus();
 
-  const { terminals, isLoading: isTerminalsLoading } = useListTerminalsQuery(
-    { nodeId: currentNode.id },
-    {
-      selectFromResult: ({ data, ...rest }) => ({
-        ...rest,
-        terminals: data
-          ? selectTerminalAll(data).filter((terminal) => terminal.node_id === currentNode.id)
-          : undefined,
-      }),
-    }
-  );
+  const terminals = useListTerminalsQuery({ nodeId: currentNode.id }, statsQueryOptions(30000));
   const { data: tills, isLoading: isTillsLoading } = useListTillsQuery({ nodeId: currentNode.id });
   const { data: users, isLoading: isUsersLoading } = useListUsersQuery({ nodeId: currentNode.id });
   const { data: entryAreas, isLoading: isEntryAreasLoading } = useListEntryAreasQuery({ nodeId: currentNode.id });
@@ -59,7 +58,13 @@ export const TerminalList: React.FC = () => {
   const [deleteTerminal] = useDeleteTerminalMutation();
   const { dataGridNodeColumn } = useRenderNode();
 
-  if (isTerminalsLoading || isTillsLoading || isUsersLoading || isEntryAreasLoading || isHeadwindMappingsLoading) {
+  if (
+    (!terminals.currentData && terminals.isFetching) ||
+    isTillsLoading ||
+    isUsersLoading ||
+    isEntryAreasLoading ||
+    isHeadwindMappingsLoading
+  ) {
     return <Loading />;
   }
 
@@ -135,11 +140,12 @@ export const TerminalList: React.FC = () => {
     );
   };
 
-  const columns: GridColDef<Terminal>[] = [
+  const columns: GridColDef<TerminalWithStatus>[] = [
     {
       field: "name",
       headerName: t("common.name"),
       flex: 1,
+      minWidth: 130,
       renderCell: (params) => (
         <Tooltip title={params.row.description}>
           <Link component={RouterLink} to={TerminalRoutes.detail(params.row.id)}>
@@ -149,32 +155,61 @@ export const TerminalList: React.FC = () => {
       ),
     },
     {
+      field: "is_online",
+      headerName: t("terminal.onlineStatus"),
+      width: 174,
+      // Match the dashboard's order across languages: offline, unknown, online.
+      valueGetter: (_, row) => {
+        if (terminals.isError) return null;
+        if (row.is_online == null) return 1;
+        return row.is_online ? 2 : 0;
+      },
+      valueFormatter: (_, row) => (terminals.isError ? "—" : statusLabel(row)),
+      renderCell: ({ row, formattedValue, tabIndex }) => {
+        if (terminals.isError) return "—";
+        const Icon = row.is_online == null ? HelpOutline : row.is_online ? CheckCircleOutline : ErrorOutline;
+        return (
+          <Tooltip describeChild title={lastContact(row) ?? ""}>
+            <Box component="span" tabIndex={tabIndex} sx={{ display: "inline-flex", alignItems: "center", gap: 0.75 }}>
+              <Icon fontSize="small" color={row.is_online == null ? "action" : row.is_online ? "success" : "error"} />
+              {formattedValue}
+            </Box>
+          </Tooltip>
+        );
+      },
+    },
+    {
       field: "till_id",
       headerName: t("terminal.till"),
+      minWidth: 86,
       flex: 0.5,
       renderCell: (params) => renderTill(params.row.till_id),
     },
     {
       field: "mode",
       headerName: t("terminal.mode.label"),
+      minWidth: 78,
       flex: 0.5,
       renderCell: (params) => t(`terminal.mode.${params.row.mode}`),
     },
     {
       field: "self_service",
       headerName: t("terminal.selfService"),
+      minWidth: 165,
       type: "boolean",
       flex: 0.4,
     },
     {
       field: "entry_area_id",
       headerName: t("entry.area"),
+      minWidth: 80,
       flex: 0.5,
       renderCell: (params) => renderEntryArea(params.row.entry_area_id ?? null),
     },
     {
       field: "headwind_device",
       headerName: t("mdm.device"),
+      minWidth: 84,
       flex: 0.8,
       sortable: false,
       renderCell: (params) => renderHeadwindDevice(params.row.id),
@@ -182,17 +217,20 @@ export const TerminalList: React.FC = () => {
     {
       field: "session_uuid",
       headerName: t("terminal.loggedIn"),
+      width: 165,
       type: "boolean",
       valueGetter: (session_uuid) => session_uuid != null,
     },
     {
       field: "active_user_id",
       headerName: t("till.activeUser"),
+      minWidth: 174,
       flex: 0.8,
       sortable: false,
-      renderCell: (params) => params.row.login_mode === "device"
-        ? `${t("terminal.loginMode.device")}: ${params.row.name}`
-        : renderActiveUser(params.row.active_user_id ?? null),
+      renderCell: (params) =>
+        params.row.login_mode === "device"
+          ? `${t("terminal.loginMode.device")}: ${params.row.name}`
+          : renderActiveUser(params.row.active_user_id ?? null),
     },
     dataGridNodeColumn,
   ];
@@ -202,7 +240,7 @@ export const TerminalList: React.FC = () => {
       field: "actions",
       type: "actions",
       headerName: t("actions"),
-      width: 150,
+      width: 100,
       getActions: (params) =>
         canManageTerminalsAtNode(params.row.node_id)
           ? [
@@ -225,13 +263,20 @@ export const TerminalList: React.FC = () => {
 
   return (
     <ListLayout title={t("terminal.terminals")} routes={TerminalRoutes}>
-      <DataGrid
-        autoHeight
-        rows={terminals ?? []}
-        columns={columns}
-        disableRowSelectionOnClick
-        sx={{ p: 1, boxShadow: (theme) => theme.shadows[1] }}
-      />
+      {terminals.isError && (
+        <Alert severity="warning" action={<Button onClick={() => terminals.refetch()}>{t("nodes.retry")}</Button>}>
+          {t("terminal.refreshFailed")}
+        </Alert>
+      )}
+      {terminals.currentData && (
+        <DataGrid
+          autoHeight
+          rows={selectTerminalAll(terminals.currentData).filter((terminal) => terminal.node_id === currentNode.id)}
+          columns={columns}
+          disableRowSelectionOnClick
+          sx={{ p: 1, boxShadow: (theme) => theme.shadows[1] }}
+        />
+      )}
     </ListLayout>
   );
 };

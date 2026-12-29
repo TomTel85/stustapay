@@ -18,6 +18,7 @@ const initialValues: NewTerminal = {
   entry_area_id: null,
   self_service: false,
   app_display_mode: null,
+  cash_drawer_enabled: null,
 };
 
 export const TerminalCreate: React.FC = withPrivilegeGuard("node_administration", () => {
