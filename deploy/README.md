@@ -46,9 +46,17 @@ Before migration begins, a failure restores the previous clean Git commit, reins
 
 If migration fails, services remain stopped and the command prints their state. If service startup, Azure upload, or a public smoke check fails after migration, the new backend remains installed and the command reports the deployed commit, service state, and which frontend uploads were verified. Resolve that state explicitly; there are no automatic database down-migrations.
 
+## Receipt generation
+
+The administration and customer portals read stored receipts. Once signing finishes with `done` or `failure`, the database queues a receipt. Both portals return 404 until the generator stores the receipt JSON.
+
+For an in-place virtualenv installation, check the user, paths and configuration in [stustapay-bon-generator.service](stustapay-bon-generator.service). Install the unit under `/etc/systemd/system`, run `systemctl daemon-reload` and enable it with `systemctl enable --now stustapay-bon-generator.service`. Debian installations already ship a unit. Include the service in the effective `BACKEND_SERVICES` list, including any environment-specific override, so it stops during migrations.
+
+Check the timestamp and `healthy` flag in `/run/stustapay-bon-generator/bon.json` for the virtualenv service. Verify receipt processing separately. The generator retries outstanding jobs on writable nodes every 30 seconds. If an order still returns 404, inspect its `tse_signature.signature_status`, `bon.generated_at` and whether `bon.bon_json` is present. Orders with a `new` or `pending` signature still need the TSE controller.
+
 ## Initial Fiskaly rollout
 
-For the in-place virtualenv deployment, use [stustapay-tse-controller.service](stustapay-tse-controller.service). Verify the runtime user, repository path, Python executable, configuration file and PUK directory against the target. Install the unit under `/etc/systemd/system`, reload systemd and include it in the target environment's `BACKEND_SERVICES` so database migrations stop all five services. Enable startup on boot once the controller is verified. For the Debian package use its packaged unit instead. Run only one controller per database.
+For the in-place virtualenv deployment, use [stustapay-tse-controller.service](stustapay-tse-controller.service). Verify the runtime user, repository path, Python executable, configuration file and PUK directory against the target. Install the unit under `/etc/systemd/system`, reload systemd and include it in the target environment's `BACKEND_SERVICES` so database migrations stop the controller alongside the other services. Enable startup on boot once the controller is verified. For the Debian package use its packaged unit instead. Run only one controller per database.
 
 Before starting the controller, review queued provisioning jobs and pending signatures. Startup resumes eligible jobs and handles interrupted requests. Check the timestamp and `healthy` flag in `/run/stustapay-tse-controller/tses.json` after startup. This check covers database connectivity and schema revision. Verify TSE and client registration separately.
 

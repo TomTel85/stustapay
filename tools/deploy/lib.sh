@@ -91,7 +91,7 @@ load_env() {
   BACKEND_VENV_DIR="${BACKEND_VENV_DIR:-/var/cashless/venv}"
   BACKEND_RUN_USER="${BACKEND_RUN_USER:-cashless}"
   BACKEND_CONFIG_PATH="${BACKEND_CONFIG_PATH:-/etc/cashless/server.yaml}"
-  BACKEND_SERVICES="${BACKEND_SERVICES:-stustapay-admin.service stustapay-customerportal.service stustapay-payment.service stustapay-terminal.service}"
+  BACKEND_SERVICES="${BACKEND_SERVICES:-stustapay-admin.service stustapay-customerportal.service stustapay-payment.service stustapay-terminal.service stustapay-bon-generator.service}"
   AZURE_STORAGE_AUTH_MODE="${AZURE_STORAGE_AUTH_MODE:-login}"
   AZURE_STORAGE_SAS_TOKEN="${AZURE_STORAGE_SAS_TOKEN:-}"
   AZURE_STORAGE_SAS_TOKEN="${AZURE_STORAGE_SAS_TOKEN#\?}"

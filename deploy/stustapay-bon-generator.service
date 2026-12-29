@@ -1,0 +1,26 @@
+[Unit]
+Description=TeamFestlichPay Bon Generator
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=cashless
+WorkingDirectory=/var/cashless/stustapay
+ExecStart=/var/cashless/venv/bin/python3 -m stustapay -c /etc/cashless/server.yaml bon
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=STUSTAPAY_HEALTHCHECK_DIR=/run/stustapay-bon-generator
+RuntimeDirectory=stustapay-bon-generator
+RuntimeDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target
