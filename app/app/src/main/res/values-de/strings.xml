@@ -451,6 +451,7 @@
     <string name="settings_core_connection_desc">Terminal registrieren oder abmelden und die Backend-Zuordnung aktualisieren.</string>
     <string name="cash_drawer_title">Kassenschublade</string>
     <string name="cash_drawer_description">Angeschlossene Schublade nach bestätigter Barzahlung an diesem Gerät öffnen.</string>
+    <string name="cash_drawer_managed">Die Administration legt fest, ob sich die Schublade nach bestätigter Barzahlung öffnet.</string>
     <string name="cash_drawer_error">Zahlung gebucht. Bitte Kassenschublade prüfen.</string>
     <string name="settings_ec_reader">EC-Kartenleser</string>
     <string name="settings_ec_reader_desc">Wartung und Login-Einstellungen für SumUp öffnen.</string>

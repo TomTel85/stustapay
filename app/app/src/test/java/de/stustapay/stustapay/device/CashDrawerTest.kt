@@ -23,6 +23,16 @@ class CashDrawerTest {
     private val sale = CompletedSale(id, 0.0, 0.0, zero, zero, null, PaymentMethod.cash, emptyList(),
         emptyList(), one, now, one, one, "", zero, one, 1.0)
 
+    @Test fun adminOverrideTakesPrecedenceWithoutBypassingDeviceSupport() {
+        for (local in listOf(false, true)) {
+            assertEquals(local, cashDrawerEnabled(supported = true, managed = null, local = local))
+            for (managed in listOf(false, true)) {
+                assertEquals(managed, cashDrawerEnabled(supported = true, managed = managed, local = local))
+                assertEquals(false, cashDrawerEnabled(supported = false, managed = managed, local = local))
+            }
+        }
+    }
+
     @Test fun onlyConfirmedCashWithMoneyChangingHandsOpensDrawer() {
         fun confirmed(receipt: CompletedSale) = Response.OK(SaleBookingOutcome.Confirmed(receipt)).confirmedCashId()
         assertEquals(id, confirmed(sale))

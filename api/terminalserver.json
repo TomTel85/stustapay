@@ -37,6 +37,34 @@
         }
       }
     },
+    "/heartbeat": {
+      "post": {
+        "tags": [
+          "base"
+        ],
+        "summary": "Report an active terminal session",
+        "operationId": "heartbeat",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "unauthorized"
+          },
+          "403": {
+            "description": "forbidden"
+          },
+          "404": {
+            "description": "not found"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
     "/config": {
       "get": {
         "tags": [
@@ -4555,6 +4583,17 @@
               }
             ]
           },
+          "cash_drawer_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash Drawer Enabled"
+          },
           "device_user_id": {
             "anyOf": [
               {
@@ -4767,6 +4806,17 @@
                 "type": "null"
               }
             ]
+          },
+          "cash_drawer_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash Drawer Enabled"
           },
           "event_name": {
             "type": "string",

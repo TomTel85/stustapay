@@ -32,12 +32,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import dagger.hilt.android.EntryPointAccessors
 import de.stustapay.stustapay.R
+import de.stustapay.stustapay.device.cashDrawerOverride
 import de.stustapay.stustapay.ui.common.operator.OperatorActionCard
 import de.stustapay.stustapay.ui.common.operator.OperatorPalette
 import de.stustapay.stustapay.ui.common.operator.OperatorScaffold
@@ -137,18 +139,26 @@ fun SettingsRootView(
                 }
 
                 if (drawer?.supported == true) {
-                    var enabled by remember(drawer) { mutableStateOf(drawer.enabled) }
+                    val config by drawer.terminalConfig.collectAsStateWithLifecycle()
+                    val managed = config.cashDrawerOverride
+                    var localEnabled by remember(drawer) { mutableStateOf(drawer.localEnabled) }
+                    val enabled = managed ?: localEnabled
                     OperatorActionCard(
                         title = stringResource(R.string.cash_drawer_title),
-                        description = stringResource(R.string.cash_drawer_description),
+                        description = stringResource(
+                            if (managed == null) R.string.cash_drawer_description else R.string.cash_drawer_managed
+                        ),
                         icon = Icons.Filled.PointOfSale,
-                        modifier = Modifier.fillMaxWidth().toggleable(value = enabled, role = Role.Switch) {
-                            drawer.enabled = it
-                            enabled = it
+                        modifier = Modifier.fillMaxWidth().toggleable(
+                            value = enabled, enabled = managed == null, role = Role.Switch,
+                        ) {
+                            drawer.localEnabled = it
+                            localEnabled = it
                         },
                         trailingContent = {
                             Switch(
                                 checked = enabled,
+                                enabled = managed == null,
                                 onCheckedChange = null,
                                 colors = SwitchDefaults.colors(
                                     checkedThumbColor = OperatorPalette.accent,

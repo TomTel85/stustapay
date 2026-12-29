@@ -32,14 +32,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.modules.SerializersModule
 import java.io.Closeable
@@ -92,6 +96,7 @@ internal class TerminalApiAccessorInner(
     private val logRequests: Boolean = BuildConfig.DEBUG,
     private val engineRetirementDelayMillis: Long = DEFAULT_ENGINE_RETIREMENT_DELAY_MILLIS,
     private val engineHandleFactory: (Int) -> ApiEngineHandle = ::createDefaultEngineHandle,
+    private val heartbeatIntervalMillis: Long? = 30_000L,
 ) : Closeable {
 
     private val ioScope: CoroutineScope =
@@ -116,12 +121,32 @@ internal class TerminalApiAccessorInner(
 
     init {
         stateScope.launch {
+            var heartbeat: Job? = null
             registrationState.collect { latestRegistrationState ->
+                heartbeat?.cancel()
                 lifecycleMutex.withLock {
                     currentRegistrationState = latestRegistrationState
                     publishSnapshotLocked(latestRegistrationState, forceRebuild = false)
                 }
+                if (latestRegistrationState is RegistrationState.Registered && !latestRegistrationState.logoutPending &&
+                    heartbeatIntervalMillis != null
+                ) {
+                    heartbeat = startHeartbeat(heartbeatIntervalMillis)
+                }
             }
+        }
+    }
+
+    // Keep presence independent of cashier login, sale retries and network client resets.
+    private fun startHeartbeat(intervalMillis: Long) = ioScope.launch {
+        while (isActive) {
+            try {
+                withTimeoutOrNull(8_000L) { base()?.heartbeat() }
+            } catch (_: Exception) {
+                // A failed heartbeat must not reset the shared payment client. Retry on the next tick.
+                currentCoroutineContext().ensureActive()
+            }
+            delay(intervalMillis)
         }
     }
 

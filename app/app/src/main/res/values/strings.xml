@@ -452,6 +452,7 @@
     <string name="settings_core_connection_desc">Register or deregister the terminal and update the backend endpoint association.</string>
     <string name="cash_drawer_title">Cash drawer</string>
     <string name="cash_drawer_description">Open the connected drawer after a confirmed cash payment on this device.</string>
+    <string name="cash_drawer_managed">The administration controls whether the drawer opens after a confirmed cash payment.</string>
     <string name="cash_drawer_error">Payment booked. Check the cash drawer.</string>
     <string name="settings_ec_reader">EC Card Reader</string>
     <string name="settings_ec_reader_desc">Open the SumUp maintenance and login settings route.</string>

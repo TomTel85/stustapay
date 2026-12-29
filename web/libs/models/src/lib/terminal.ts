@@ -9,6 +9,7 @@ export const NewTerminalSchema = z.object({
   mode: z.enum(["till", "entry", "exit"]).default("till"),
   entry_area_id: z.number().int().optional().nullable(),
   self_service: z.boolean().default(false),
+  cash_drawer_enabled: z.boolean().optional().nullable(),
   app_display_mode: z.enum(["day", "night"]).optional().nullable(),
 });
 

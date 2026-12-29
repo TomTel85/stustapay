@@ -47,6 +47,7 @@ import kotlinx.serialization.Contextual
  * @param testMode
  * @param testModeMessage
  * @param loginMode
+ * @param cashDrawerEnabled
  * @param eventNodeId
  */
 @Serializable
@@ -100,6 +101,9 @@ data class TerminalConfig (
 
     @Contextual @SerialName(value = "login_mode")
     val loginMode: TerminalLoginMode? = null,
+
+    @SerialName(value = "cash_drawer_enabled")
+    val cashDrawerEnabled: kotlin.Boolean? = null,
 
     @SerialName(value = "event_node_id")
     val eventNodeId: @Contextual com.ionspin.kotlin.bignum.integer.BigInteger? = null

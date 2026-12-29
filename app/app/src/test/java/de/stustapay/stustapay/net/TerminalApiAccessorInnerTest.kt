@@ -11,11 +11,55 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.SocketTimeoutException
 import java.util.Collections
 
 class TerminalApiAccessorInnerTest {
+    @Test
+    fun `heartbeat follows the registered session and pauses during logout`() = runBlocking {
+        val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
+        fun expectSilence() {
+            server.soTimeout = 250
+            assertThrows(SocketTimeoutException::class.java) { server.accept().close() }
+        }
+        fun expectHeartbeat(token: String, disconnect: Boolean = false) {
+            server.soTimeout = 5_000
+            server.accept().use { socket ->
+                socket.soTimeout = 2_000
+                val input = socket.getInputStream().bufferedReader()
+                assertEquals("POST /heartbeat HTTP/1.1", input.readLine())
+                val headers = input.lineSequence().takeWhile { it.isNotBlank() }.toList()
+                assertTrue(headers.any { it.equals("Authorization: Bearer $token", ignoreCase = true) })
+                if (disconnect) return@use
+                socket.getOutputStream().write("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".toByteArray())
+            }
+        }
+        val url = "http://127.0.0.1:${server.localPort}"
+        val first = registeredState("first", url)
+        val state = MutableStateFlow<RegistrationState>(RegistrationState.Registering(url))
+        val accessor = TerminalApiAccessorInner(state, retry = false, logRequests = false, heartbeatIntervalMillis = 100L)
+        try {
+            waitForSnapshot(accessor)
+            expectSilence()
+            state.value = first
+            expectHeartbeat("first", disconnect = true)
+            repeat(2) { expectHeartbeat("first") }
+            state.value = first.copy(logoutPending = true)
+            waitForSnapshot(accessor) { it.registrationState == state.value }
+            expectSilence()
+            state.value = registeredState("second", url)
+            expectHeartbeat("second")
+        } finally {
+            accessor.close()
+            server.close()
+        }
+    }
+
     @Test
     fun `reset publishes replacement apis before retiring previous engine`() = runBlocking {
         val closedEngineIds = Collections.synchronizedList(mutableListOf<Int>())
@@ -113,6 +157,7 @@ class TerminalApiAccessorInnerTest {
         return TerminalApiAccessorInner(
             registrationState = registrationState,
             retry = false,
+            heartbeatIntervalMillis = null,
             engineRetirementDelayMillis = TEST_ENGINE_RETIREMENT_DELAY_MILLIS,
             engineHandleFactory = { id ->
                 TrackingApiEngineHandle(

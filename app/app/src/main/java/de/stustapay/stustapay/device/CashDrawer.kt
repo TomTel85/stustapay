@@ -10,11 +10,14 @@ import de.stustapay.libssp.net.Response
 import de.stustapay.stustapay.R
 import de.stustapay.stustapay.model.InfallibleApiResponse
 import de.stustapay.stustapay.offline.SaleBookingOutcome
+import de.stustapay.stustapay.repository.TerminalConfigRepository
+import de.stustapay.stustapay.repository.TerminalConfigState
 import de.stustapay.stustapay.ui.device.DeviceConfigProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -34,23 +37,36 @@ internal fun InfallibleApiResponse.confirmedCashId(): UUID? = when (this) {
     is InfallibleApiResponse.TicketSale -> (ticketSale as? Response.OK)?.data?.run { cashId(uuid, paymentMethod, totalPrice) }
 }
 
+internal val TerminalConfigState.cashDrawerOverride: Boolean?
+    get() = (this as? TerminalConfigState.Success)?.config?.cashDrawerEnabled
+
+internal fun cashDrawerEnabled(supported: Boolean, managed: Boolean?, local: Boolean): Boolean =
+    supported && (managed ?: local)
+
 @Singleton
-class CashDrawer @Inject constructor(
-    @param:ApplicationContext private val context: Context,
+class CashDrawer internal constructor(
+    private val context: Context,
     deviceConfigProvider: DeviceConfigProvider,
+    internal val terminalConfig: StateFlow<TerminalConfigState>,
 ) {
+    @Inject constructor(
+        @ApplicationContext context: Context,
+        deviceConfigProvider: DeviceConfigProvider,
+        configRepository: TerminalConfigRepository,
+    ) : this(context, deviceConfigProvider, configRepository.terminalConfigState)
+
     val supported = deviceConfigProvider.getDeviceConfig().isSunmiD3Mini
     private val preferences by lazy { context.getSharedPreferences("cash_drawer", Context.MODE_PRIVATE) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    var enabled: Boolean
-        get() = supported && preferences.getBoolean("enabled", false)
+    var localEnabled: Boolean
+        get() = preferences.getBoolean("enabled", false)
         set(value) = preferences.edit { putBoolean("enabled", value) }
 
     // A cached receipt or a retried request can return the same successful booking.
     @Synchronized
     private fun claim(id: UUID): Boolean {
-        if (!enabled) return false
+        if (!cashDrawerEnabled(supported, terminalConfig.value.cashDrawerOverride, localEnabled)) return false
         val recent = preferences.getString("recent", null)?.split(',').orEmpty()
         if (id.toString() in recent) return false
         preferences.edit { putString("recent", (recent.takeLast(31) + id.toString()).joinToString(",")) }

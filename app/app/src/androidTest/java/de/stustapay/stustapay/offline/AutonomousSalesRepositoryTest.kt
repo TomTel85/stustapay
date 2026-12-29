@@ -16,6 +16,7 @@ import de.stustapay.stustapay.model.RegistrationState
 import de.stustapay.stustapay.netsource.TicketRemoteDataSource
 import de.stustapay.stustapay.netsource.TopUpRemoteDataSource
 import de.stustapay.stustapay.repository.InfallibleRepository
+import de.stustapay.stustapay.repository.TerminalConfigState
 import de.stustapay.stustapay.storage.InfallibleApiRequestLocalDataSource
 import de.stustapay.stustapay.storage.InfallibleApiRequestSerializer
 import de.stustapay.stustapay.ui.device.DeviceConfigProvider
@@ -24,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.decodeFromString
@@ -615,23 +617,25 @@ class AutonomousSalesRepositoryTest {
     // Explicit opt-in only. This sends a real pulse to the attached cash drawer.
     @Test fun sunmiCashDrawerOpensOnceForConfirmedSale() = test {
         assumeTrue(InstrumentationRegistry.getArguments().getString("openCashDrawer") == "true")
-        val drawer = CashDrawer(context, DeviceConfigProvider(context))
+        val settings = MutableStateFlow(TerminalConfigState.Success(config().copy(cashDrawerEnabled = false)))
+        val drawer = CashDrawer(context, DeviceConfigProvider(context), settings)
         assumeTrue(drawer.supported)
         val api = (context.applicationContext as MainApplication).terminalApiAccessor
         val pending = DataStoreFactory.create(InfallibleApiRequestSerializer) { context.cacheDir.resolve("$name.pb") }
         val checkout = InfallibleRepository(drawer, InfallibleApiRequestLocalDataSource(pending),
             TopUpRemoteDataSource(api), TicketRemoteDataSource(api), repo)
-        val original = drawer.enabled
+        val original = drawer.localEnabled
         prepare()
         try {
             withSunmiPrinter(context) { printer ->
                 fun status() = runCatching { printer.drawerStatus }.getOrNull()
                 val before = printer.openDrawerTimes
                 Log.i("CashDrawerTest", "Before: count=$before status=${status()}")
-                drawer.enabled = false
+                drawer.localEnabled = true
                 assertTrue(checkout.bookSale(sale(PaymentMethod.cash)) is Response.OK)
                 delay(250)
-                drawer.enabled = true
+                drawer.localEnabled = false
+                settings.value = TerminalConfigState.Success(config().copy(cashDrawerEnabled = true))
                 assertTrue(checkout.bookSale(sale(PaymentMethod.sumup)) is Response.OK)
                 assertEquals(before, printer.openDrawerTimes)
                 val cash = sale(PaymentMethod.cash)
@@ -645,7 +649,7 @@ class AutonomousSalesRepositoryTest {
                 assertEquals(3, transport.books)
             }
         } finally {
-            drawer.enabled = original
+            drawer.localEnabled = original
         }
     }
 

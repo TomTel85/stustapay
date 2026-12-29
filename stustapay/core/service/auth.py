@@ -143,6 +143,7 @@ class AuthService(Service[Config]):
             entry_area_id=terminal.entry_area_id,
             self_service=terminal.self_service,
             app_display_mode=terminal.app_display_mode,
+            cash_drawer_enabled=terminal.cash_drawer_enabled,
             active_user_id=terminal.active_user_id,
             active_user_role_id=terminal.active_user_role_id,
             till=till,

@@ -22,7 +22,7 @@ class CashDrawerSettingsTest {
     @Test fun localSwitchIsOnlyAvailableOnSupportedDevices() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val drawer = EntryPointAccessors.fromApplication(context, DeviceConfigEntryPoint::class.java).cashDrawer()
-        val initial = drawer.enabled
+        val initial = drawer.localEnabled
         compose.setContent { SettingsView() }
         val tile = compose.onNodeWithText(context.getString(R.string.cash_drawer_title))
         if (!drawer.supported) {
@@ -31,13 +31,13 @@ class CashDrawerSettingsTest {
         }
         try {
             tile.performScrollTo().assertIsDisplayed().performClick()
-            compose.runOnIdle { assertEquals(!initial, drawer.enabled) }
+            compose.runOnIdle { assertEquals(!initial, drawer.localEnabled) }
             if (initial) tile.assertIsOff() else tile.assertIsOn()
             tile.performClick()
             if (initial) tile.assertIsOn() else tile.assertIsOff()
-            compose.runOnIdle { assertEquals(initial, drawer.enabled) }
+            compose.runOnIdle { assertEquals(initial, drawer.localEnabled) }
         } finally {
-            drawer.enabled = initial
+            drawer.localEnabled = initial
         }
     }
 }

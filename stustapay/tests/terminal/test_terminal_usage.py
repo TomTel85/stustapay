@@ -53,6 +53,34 @@ async def test_terminal_config_event_identity_survives_rename(
     assert type(renamed).model_validate(legacy_payload).event_node_id is None
 
 
+async def test_cash_drawer_override_roundtrip(
+    terminal_service: TerminalService,
+    terminal_token: str,
+    terminal: Terminal,
+    event_admin_token: str,
+    event_node: Node,
+):
+    assert terminal.cash_drawer_enabled is None
+    for setting in (True, False, None):
+        updated = await terminal_service.update_terminal(
+            token=event_admin_token,
+            node_id=event_node.id,
+            terminal_id=terminal.id,
+            terminal=NewTerminal(name=terminal.name, cash_drawer_enabled=setting),
+        )
+        assert updated.cash_drawer_enabled is setting
+        # Older administration clients omit the field when editing an unrelated detail.
+        await terminal_service.update_terminal(
+            token=event_admin_token,
+            node_id=event_node.id,
+            terminal_id=terminal.id,
+            terminal=NewTerminal(name="Renamed terminal", login_mode=terminal.login_mode),
+        )
+        config = await terminal_service.get_terminal_config(token=terminal_token)
+        assert config is not None
+        assert config.cash_drawer_enabled is setting
+
+
 async def test_terminal_self_service_roundtrip(
     terminal_service: TerminalService,
     event_node: Node,
@@ -67,6 +95,7 @@ async def test_terminal_self_service_roundtrip(
             description="",
             self_service=True,
             app_display_mode=AppDisplayMode.day,
+            cash_drawer_enabled=True,
         ),
     )
 
@@ -82,6 +111,7 @@ async def test_terminal_self_service_roundtrip(
     assert fetched_terminal is not None
     assert fetched_terminal.self_service is True
     assert fetched_terminal.app_display_mode == AppDisplayMode.day
+    assert fetched_terminal.cash_drawer_enabled is True
 
     updated_terminal = await terminal_service.update_terminal(
         token=event_admin_token,
@@ -359,11 +389,13 @@ async def test_entry_and_exit_terminals_clear_self_service(
             entry_area_id=area.id,
             self_service=True,
             app_display_mode=AppDisplayMode.day,
+            cash_drawer_enabled=True,
         ),
     )
 
     assert entry_terminal.self_service is False
     assert entry_terminal.app_display_mode is None
+    assert entry_terminal.cash_drawer_enabled is None
 
     exit_terminal = await terminal_service.create_terminal(
         token=event_admin_token,

@@ -108,6 +108,38 @@ import io.ktor.http.ParametersBuilder
             }
 
         /**
+        * POST /heartbeat
+        * Report an active terminal session
+        *
+         * @return void
+        */
+        open suspend fun heartbeat(): HttpResponse<Unit> {
+
+            val localVariableAuthNames = listOf<String>("OAuth2PasswordBearer")
+
+            val localVariableBody =
+                    io.ktor.client.utils.EmptyContent
+
+            val localVariableQuery = mutableMapOf<String, List<String>>()
+
+            val localVariableHeaders = mutableMapOf<String, String>()
+
+            val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.POST,
+            "/heartbeat",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            )
+
+            return request(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+            ).wrap()
+            }
+
+        /**
         * GET /cash-register-stockings
         * obtain the list of available cash register stockings
         * 

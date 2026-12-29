@@ -10654,7 +10654,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NormalizedList_Terminal_int_"
+                  "$ref": "#/components/schemas/NormalizedList_TerminalWithStatus_int_"
                 }
               }
             }
@@ -19441,6 +19441,17 @@
                 "type": "null"
               }
             ]
+          },
+          "cash_drawer_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash Drawer Enabled"
           }
         },
         "type": "object",
@@ -20519,7 +20530,7 @@
         ],
         "title": "NormalizedList[TaxRate, int]"
       },
-      "NormalizedList_Terminal_int_": {
+      "NormalizedList_TerminalWithStatus_int_": {
         "properties": {
           "ids": {
             "items": {
@@ -20530,7 +20541,7 @@
           },
           "entities": {
             "additionalProperties": {
-              "$ref": "#/components/schemas/Terminal"
+              "$ref": "#/components/schemas/TerminalWithStatus"
             },
             "type": "object",
             "title": "Entities"
@@ -20541,7 +20552,7 @@
           "ids",
           "entities"
         ],
-        "title": "NormalizedList[Terminal, int]"
+        "title": "NormalizedList[TerminalWithStatus, int]"
       },
       "NormalizedList_Ticket_int_": {
         "properties": {
@@ -23796,6 +23807,17 @@
               }
             ]
           },
+          "cash_drawer_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash Drawer Enabled"
+          },
           "device_user_id": {
             "anyOf": [
               {
@@ -23918,6 +23940,203 @@
           "role_id"
         ],
         "title": "TerminalUserLoginPayload"
+      },
+      "TerminalWithStatus": {
+        "properties": {
+          "login_mode": {
+            "$ref": "#/components/schemas/TerminalLoginMode",
+            "default": "personal"
+          },
+          "device_role_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Role Id"
+          },
+          "device_cash_register_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Cash Register Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/TerminalMode",
+            "default": "till"
+          },
+          "entry_area_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Area Id"
+          },
+          "self_service": {
+            "type": "boolean",
+            "title": "Self Service",
+            "default": false
+          },
+          "app_display_mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AppDisplayMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cash_drawer_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash Drawer Enabled"
+          },
+          "device_user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device User Id"
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "node_id": {
+            "type": "integer",
+            "title": "Node Id"
+          },
+          "till_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Till Id"
+          },
+          "session_uuid": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Uuid"
+          },
+          "registration_uuid": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registration Uuid"
+          },
+          "active_user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active User Id"
+          },
+          "active_user_role_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active User Role Id"
+          },
+          "last_heartbeat_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Heartbeat At"
+          },
+          "is_online": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Online"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "id",
+          "node_id",
+          "till_id",
+          "session_uuid",
+          "registration_uuid",
+          "last_heartbeat_at",
+          "is_online"
+        ],
+        "title": "TerminalWithStatus"
       },
       "Ticket": {
         "properties": {
@@ -25370,6 +25589,17 @@
                 "type": "null"
               }
             ]
+          },
+          "cash_drawer_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash Drawer Enabled"
           }
         },
         "type": "object",

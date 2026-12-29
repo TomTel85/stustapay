@@ -23,7 +23,7 @@ import {
   api as generatedApi,
   GenerateTestBonApiArg,
   GenerateTestReportApiArg,
-  Terminal,
+  TerminalWithStatus,
   GenerateRevenueReportApiArg,
   GenerateAccountingReportApiArg,
   UpdateUserTagCommentApiArg,
@@ -112,7 +112,7 @@ const payoutRunAdaptor = createEntityAdapter<PayoutRunWithStats>({
   sortComparer: (a, b) => a.created_at.toLowerCase().localeCompare(b.created_at.toLowerCase()),
 });
 
-const terminalAdapter = createEntityAdapter<Terminal>({
+const terminalAdapter = createEntityAdapter<TerminalWithStatus>({
   sortComparer: (a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()),
 });
 

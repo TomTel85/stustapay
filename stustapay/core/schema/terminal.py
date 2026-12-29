@@ -37,6 +37,7 @@ class NewTerminal(BaseModel):
     entry_area_id: int | None = None
     self_service: bool = False
     app_display_mode: AppDisplayMode | None = None
+    cash_drawer_enabled: bool | None = None
 
 
 class UpdateTerminal(NewTerminal):
@@ -53,6 +54,11 @@ class Terminal(NewTerminal):
     registration_uuid: UUID | None
     active_user_id: Optional[int] = None
     active_user_role_id: Optional[int] = None
+
+
+class TerminalWithStatus(Terminal):
+    last_heartbeat_at: datetime | None
+    is_online: bool | None
 
 
 class UserTagSecret(BaseModel):
@@ -132,6 +138,7 @@ class TerminalConfig(BaseModel):
     entry_area: EntryAreaConfig | None
     self_service: bool
     app_display_mode: AppDisplayMode | None
+    cash_drawer_enabled: bool | None = None
 
     event_name: str
     event_node_id: int | None = None
@@ -161,6 +168,7 @@ class CurrentTerminal(BaseModel):
     entry_area_id: int | None
     self_service: bool
     app_display_mode: AppDisplayMode | None
+    cash_drawer_enabled: bool | None = None
     active_user_id: int | None
     active_user_role_id: int | None
     till: Till | None

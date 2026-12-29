@@ -26,6 +26,11 @@ async def health():
     return {"status": "healthy"}
 
 
+@router.post("/heartbeat", summary="Report an active terminal session", status_code=status.HTTP_204_NO_CONTENT)
+async def heartbeat(token: CurrentAuthToken, terminal_service: ContextTerminalService):
+    await terminal_service.heartbeat(token=token)
+
+
 @router.get("/config", summary="obtain the current terminal config", response_model=TerminalConfig)
 async def config(
     token: CurrentAuthToken,

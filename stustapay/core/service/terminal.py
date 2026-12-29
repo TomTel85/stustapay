@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import asyncpg
 from sftkit.database import Connection
-from sftkit.error import AccessDenied, InvalidArgument, NotFound
+from sftkit.error import AccessDenied, InvalidArgument, NotFound, Unauthorized
 from sftkit.service import Service, with_db_transaction
 
 from stustapay.core.config import Config
@@ -26,6 +26,7 @@ from stustapay.core.schema.terminal import (
     TerminalSecrets,
     TerminalSumupSecrets,
     TerminalTillConfig,
+    TerminalWithStatus,
     UpdateTerminal,
     UserTagSecret,
 )
@@ -234,8 +235,8 @@ class TerminalService(Service[Config]):
 
         app_display_mode = _normalize_app_display_mode(terminal)
         terminal_id = await conn.fetchval(
-            "insert into terminal (node_id, name, description, mode, entry_area_id, self_service, app_display_mode) "
-            "values ($1, $2, $3, $4, $5, $6, $7) returning id",
+            "insert into terminal (node_id, name, description, mode, entry_area_id, self_service, app_display_mode, "
+            "cash_drawer_enabled) values ($1, $2, $3, $4, $5, $6, $7, $8) returning id",
             node.id,
             terminal.name,
             terminal.description,
@@ -243,6 +244,7 @@ class TerminalService(Service[Config]):
             terminal.entry_area_id,
             _normalize_self_service(terminal),
             app_display_mode.value if app_display_mode is not None else None,
+            terminal.cash_drawer_enabled if terminal.mode == TerminalMode.till else None,
         )
         await self._configure_device(conn=conn, current_user=current_user, terminal_id=terminal_id, terminal=terminal)
         t = await _fetch_terminal(conn=conn, node=node, terminal_id=terminal_id)
@@ -252,13 +254,15 @@ class TerminalService(Service[Config]):
     @with_db_transaction(read_only=True)
     @requires_node()
     @requires_user([Privilege.node_administration])
-    async def list_terminals(self, *, conn: Connection, node: Node) -> list[Terminal]:
+    async def list_terminals(self, *, conn: Connection, node: Node) -> list[TerminalWithStatus]:
         scope_node_ids = _terminal_scope_node_ids(node)
         return await conn.fetch_many(
-            Terminal,
-            "select t.*, till.id as till_id, "
+            TerminalWithStatus,
+            "select t.*, till.id as till_id, h.last_heartbeat_at, "
+            "h.last_heartbeat_at > statement_timestamp() - interval '90 seconds' as is_online, "
             "(select cash_register_id from usr where id = t.device_user_id) as device_cash_register_id "
             "from terminal t "
+            "left join terminal_heartbeat h on h.terminal_id = t.id and h.session_uuid = t.session_uuid "
             "left join till on t.id = till.terminal_id "
             "join node n on t.node_id = n.id "
             "where n.id = any($1) or $2 = any(n.parent_ids) "
@@ -266,6 +270,24 @@ class TerminalService(Service[Config]):
             scope_node_ids,
             node.id,
         )
+
+    @with_db_transaction
+    async def heartbeat(self, *, conn: Connection, token: str) -> None:
+        # Authenticate the session and record server time in one query. No operator or till is required.
+        session = self.auth_service.decode_terminal_jwt_payload(token)
+        if session is None:
+            raise Unauthorized("invalid terminal token")
+        terminal_id = await conn.fetchval(
+            "insert into terminal_heartbeat (terminal_id, session_uuid, last_heartbeat_at) "
+            "select id, session_uuid, statement_timestamp() from terminal "
+            "where id = $1 and session_uuid = $2 for share "
+            "on conflict (terminal_id) do update set session_uuid = excluded.session_uuid, "
+            "last_heartbeat_at = excluded.last_heartbeat_at returning terminal_id",
+            session.terminal_id,
+            session.session_uuid,
+        )
+        if terminal_id is None:
+            raise Unauthorized("invalid terminal token")
 
     @with_db_transaction(read_only=True)
     @requires_node()
@@ -289,6 +311,8 @@ class TerminalService(Service[Config]):
         if existing_terminal is None:
             raise NotFound(element_type="terminal", element_id=terminal_id)
         values = terminal.model_dump()
+        if "cash_drawer_enabled" not in terminal.model_fields_set:
+            values["cash_drawer_enabled"] = existing_terminal.cash_drawer_enabled
         if terminal.login_mode is None or "login_mode" not in terminal.model_fields_set:
             values["login_mode"] = existing_terminal.login_mode
             for field in ("device_role_id", "device_cash_register_id"):
@@ -310,13 +334,14 @@ class TerminalService(Service[Config]):
         app_display_mode = _normalize_app_display_mode(terminal)
         term_id = await conn.fetchval(
             "update terminal set name = $1, description = $2, mode = $3, entry_area_id = $4, self_service = $5, "
-            "app_display_mode = $6 where id = $7 and node_id = $8 returning id",
+            "app_display_mode = $6, cash_drawer_enabled = $7 where id = $8 and node_id = $9 returning id",
             terminal.name,
             terminal.description,
             terminal.mode.value,
             terminal.entry_area_id,
             _normalize_self_service(terminal),
             app_display_mode.value if app_display_mode is not None else None,
+            terminal.cash_drawer_enabled if terminal.mode == TerminalMode.till else None,
             terminal_id,
             existing_terminal.node_id,
         )
@@ -742,6 +767,7 @@ class TerminalService(Service[Config]):
             entry_area=entry_area,
             self_service=current_terminal.self_service,
             app_display_mode=current_terminal.app_display_mode,
+            cash_drawer_enabled=current_terminal.cash_drawer_enabled,
             user_privileges=user_privileges,
             available_roles=available_roles,
             active_user_id=current_terminal.active_user_id,

@@ -40,6 +40,7 @@ import kotlinx.serialization.Contextual
  * @param entryAreaId 
  * @param selfService 
  * @param appDisplayMode 
+ * @param cashDrawerEnabled
  * @param deviceUserId 
  * @param activeUserId 
  * @param activeUserRoleId 
@@ -89,6 +90,9 @@ data class Terminal (
 
     @Contextual @SerialName(value = "app_display_mode")
     val appDisplayMode: AppDisplayMode? = null,
+
+    @SerialName(value = "cash_drawer_enabled")
+    val cashDrawerEnabled: kotlin.Boolean? = null,
 
     @SerialName(value = "device_user_id")
     val deviceUserId: @Contextual com.ionspin.kotlin.bignum.integer.BigInteger? = null,

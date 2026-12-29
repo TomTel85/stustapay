@@ -7,6 +7,9 @@ import de.stustapay.api.models.TerminalMode
 import de.stustapay.api.models.TerminalSecrets
 import de.stustapay.api.models.UserTagSecret
 import de.stustapay.libssp.net.Response
+import de.stustapay.stustapay.device.cashDrawerOverride
+import de.stustapay.stustapay.offline.journalJson
+import kotlinx.serialization.encodeToString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -15,6 +18,25 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TerminalConfigRepositoryTest {
+    @Test
+    fun `cash drawer override survives a failed refresh and clears on return to device settings`() {
+        val local = terminalConfig("Till", userTagSecret())
+        val legacy = journalJson.encodeToString(local)
+        assertFalse(legacy.contains("cash_drawer_enabled"))
+        var state: TerminalConfigState = TerminalConfigState.Success(journalJson.decodeFromString(legacy))
+        assertNull(state.cashDrawerOverride)
+        for (setting in listOf(true, false)) {
+            val payload = journalJson.encodeToString(local.copy(cashDrawerEnabled = setting))
+            assertTrue(payload.contains("\"cash_drawer_enabled\":$setting"))
+            state = terminalConfigFetchResult(state, Response.OK(journalJson.decodeFromString<TerminalConfig>(payload))).state
+            assertEquals(setting, state.cashDrawerOverride)
+            state = terminalConfigFetchResult(state, Response.Error.Service.Generic("timeout")).state
+            assertEquals(setting, state.cashDrawerOverride)
+        }
+        state = terminalConfigFetchResult(state, Response.OK(local)).state
+        assertNull(state.cashDrawerOverride)
+    }
+
     @Test
     fun `configuration retries back off with bounded jitter`() {
         assertEquals(500L, terminalConfigRetryDelayMillis(1, 0.0))

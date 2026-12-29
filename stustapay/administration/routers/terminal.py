@@ -4,7 +4,7 @@ from pydantic import BaseModel
 from stustapay.core.http.auth_user import CurrentAuthToken
 from stustapay.core.http.context import ContextTerminalService
 from stustapay.core.http.normalize_data import NormalizedList, normalize_list
-from stustapay.core.schema.terminal import NewTerminal, Terminal, UpdateTerminal
+from stustapay.core.schema.terminal import NewTerminal, Terminal, TerminalWithStatus, UpdateTerminal
 
 router = APIRouter(
     prefix="/terminal",
@@ -13,7 +13,7 @@ router = APIRouter(
 )
 
 
-@router.get("", response_model=NormalizedList[Terminal, int])
+@router.get("", response_model=NormalizedList[TerminalWithStatus, int])
 async def list_terminals(token: CurrentAuthToken, terminal_service: ContextTerminalService, node_id: int):
     return normalize_list(await terminal_service.list_terminals(token=token, node_id=node_id))
 

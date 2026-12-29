@@ -3167,7 +3167,7 @@ export type AllowCustomerPayoutApiArg = {
   customerId: number;
   nodeId: number;
 };
-export type ListTerminalsApiResponse = /** status 200 Successful Response */ NormalizedListTerminalInt;
+export type ListTerminalsApiResponse = /** status 200 Successful Response */ NormalizedListTerminalWithStatusInt;
 export type ListTerminalsApiArg = {
   nodeId: number;
 };
@@ -5284,6 +5284,34 @@ export type BookingReportUpdate = {
 export type TerminalLoginMode = "personal" | "device";
 export type TerminalMode = "till" | "entry" | "exit";
 export type AppDisplayMode = "day" | "night";
+export type TerminalWithStatus = {
+  login_mode?: TerminalLoginMode;
+  device_role_id?: number | null;
+  device_cash_register_id?: number | null;
+  name: string;
+  description?: string | null;
+  mode?: TerminalMode;
+  entry_area_id?: number | null;
+  self_service?: boolean;
+  app_display_mode?: AppDisplayMode | null;
+  cash_drawer_enabled?: boolean | null;
+  device_user_id?: number | null;
+  id: number;
+  node_id: number;
+  till_id: number | null;
+  session_uuid: string | null;
+  registration_uuid: string | null;
+  active_user_id?: number | null;
+  active_user_role_id?: number | null;
+  last_heartbeat_at: string | null;
+  is_online: boolean | null;
+};
+export type NormalizedListTerminalWithStatusInt = {
+  ids: number[];
+  entities: {
+    [key: string]: TerminalWithStatus;
+  };
+};
 export type Terminal = {
   login_mode?: TerminalLoginMode;
   device_role_id?: number | null;
@@ -5294,6 +5322,7 @@ export type Terminal = {
   entry_area_id?: number | null;
   self_service?: boolean;
   app_display_mode?: AppDisplayMode | null;
+  cash_drawer_enabled?: boolean | null;
   device_user_id?: number | null;
   id: number;
   node_id: number;
@@ -5302,12 +5331,6 @@ export type Terminal = {
   registration_uuid: string | null;
   active_user_id?: number | null;
   active_user_role_id?: number | null;
-};
-export type NormalizedListTerminalInt = {
-  ids: number[];
-  entities: {
-    [key: string]: Terminal;
-  };
 };
 export type NewTerminal = {
   login_mode?: TerminalLoginMode;
@@ -5319,6 +5342,7 @@ export type NewTerminal = {
   entry_area_id?: number | null;
   self_service?: boolean;
   app_display_mode?: AppDisplayMode | null;
+  cash_drawer_enabled?: boolean | null;
 };
 export type UpdateTerminal = {
   login_mode?: TerminalLoginMode | null;
@@ -5330,6 +5354,7 @@ export type UpdateTerminal = {
   entry_area_id?: number | null;
   self_service?: boolean;
   app_display_mode?: AppDisplayMode | null;
+  cash_drawer_enabled?: boolean | null;
 };
 export type SwitchTillPayload = {
   new_till_id: number;
